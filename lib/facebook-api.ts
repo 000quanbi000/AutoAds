@@ -568,6 +568,9 @@ export async function syncFacebookCampaigns(adAccountId: string): Promise<boolea
   return result.ok;
 }
 
+// Tạm khóa toàn bộ thao tác bật/tắt chiến dịch và tăng/giảm ngân sách lên Facebook để đảm bảo an toàn 100%
+export const ADS_MUTATIONS_DISABLED = process.env.ENABLE_ADS_MUTATIONS !== "true";
+
 /**
  * Cập nhật trạng thái chiến dịch quảng cáo (ACTIVE / PAUSED) trực tiếp trên Facebook
  */
@@ -576,6 +579,10 @@ export async function updateFacebookCampaignStatus(
   status: "ACTIVE" | "PAUSED",
   accessToken: string
 ): Promise<boolean> {
+  if (ADS_MUTATIONS_DISABLED) {
+    console.warn(`[FB API - ReadOnly] Đã chặn thao tác đổi trạng thái (${status}) cho chiến dịch ${campaignId}.`);
+    return false;
+  }
   try {
     const plainToken = decryptToken(accessToken);
     if (!plainToken) return false;
@@ -615,6 +622,10 @@ export async function updateFacebookCampaignBudget(
   accessToken: string,
   currency = "VND"
 ): Promise<boolean> {
+  if (ADS_MUTATIONS_DISABLED) {
+    console.warn(`[FB API - ReadOnly] Đã chặn thao tác đổi ngân sách cho chiến dịch ${campaignId}.`);
+    return false;
+  }
   try {
     const plainToken = decryptToken(accessToken);
     if (!plainToken) return false;

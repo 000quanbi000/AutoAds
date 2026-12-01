@@ -2,11 +2,22 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireEditor } from "@/lib/api-auth";
 import { executeScheduleAction } from "@/lib/schedule-runner";
+import { ADS_MUTATIONS_DISABLED } from "@/lib/facebook-api";
 
 export async function POST(request: Request) {
   try {
     const { errorResponse } = await requireEditor();
     if (errorResponse) return errorResponse;
+
+    if (ADS_MUTATIONS_DISABLED) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Chức năng chạy lịch trình bật/tắt & chỉnh ngân sách đang tạm khóa (Chế độ chỉ đọc).",
+        },
+        { status: 403 }
+      );
+    }
 
     const body = await request.json();
     const { id } = body;

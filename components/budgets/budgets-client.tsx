@@ -277,16 +277,12 @@ export default function BudgetsClient() {
                               </button>
                             </div>
                           ) : (
-                            <button
-                              onClick={() => {
-                                setUpdatingId(c.id);
-                                setEditingBudget(c.budget.toString());
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-800 hover:bg-slate-800/80 rounded-xl text-[10px] text-slate-400 hover:text-white transition-all cursor-pointer font-medium"
+                            <span
+                              title="Đang tạm khóa điều chỉnh ngân sách (Chế độ chỉ đọc)"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 border border-slate-800/60 rounded-xl text-[10px] text-slate-500 select-none"
                             >
-                              <Edit2 className="w-3 h-3" />
-                              Sửa
-                            </button>
+                              Chỉ xem
+                            </span>
                           )}
                         </td>
                       </tr>

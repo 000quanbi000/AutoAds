@@ -528,18 +528,17 @@ export default function DashboardClient({
                         </div>
                       </td>
                       <td className="px-3 py-3.5 text-center">
-                        <button
-                          onClick={() => handleToggleCampaign(c.id, c.status)}
-                          disabled={isViewer}
+                        <span
+                          title="Đang tạm khóa thao tác bật/tắt chiến dịch (Chế độ chỉ đọc)"
                           className={cn(
-                            "px-2 py-0.5 rounded-full text-[10px] font-bold transition-all shadow-sm",
+                            "inline-block px-2 py-0.5 rounded-full text-[10px] font-bold shadow-sm select-none",
                             c.status === "ACTIVE"
                               ? "bg-emerald-950/60 text-emerald-400 border border-emerald-900"
                               : "bg-rose-950/60 text-rose-400 border border-rose-900"
                           )}
                         >
                           {c.status === "ACTIVE" ? "Đang chạy" : "Đã tắt"}
-                        </button>
+                        </span>
                       </td>
                       <td className="px-3 py-3.5 text-right text-slate-300 tabular-nums">
                         {c.budget.toLocaleString()} đ

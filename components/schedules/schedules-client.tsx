@@ -312,17 +312,12 @@ export default function SchedulesClient() {
 
                 <div className="flex items-center gap-1.5">
                   <button
-                    onClick={() => handleRunNow(sched.id, sched.name)}
-                    disabled={runningId === sched.id}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-950/40 border border-emerald-900/50 text-emerald-400 hover:bg-emerald-900/40 text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50"
-                    title="Thực thi lịch trình này ngay lập tức"
+                    disabled
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/60 border border-slate-700/60 text-slate-500 text-[11px] font-semibold cursor-not-allowed"
+                    title="Đang tạm khóa thao tác bật/tắt chiến dịch và điều chỉnh ngân sách"
                   >
-                    {runningId === sched.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Play className="w-3 h-3" />
-                    )}
-                    Chạy ngay
+                    <Play className="w-3 h-3" />
+                    Tạm khóa
                   </button>
 
                   <button

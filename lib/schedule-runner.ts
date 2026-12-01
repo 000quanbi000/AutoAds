@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { type AlertType, type LogStatus } from "@prisma/client";
 import {
+  ADS_MUTATIONS_DISABLED,
   pauseFacebookCampaign,
   resumeFacebookCampaign,
   updateFacebookCampaignBudget,
@@ -12,6 +13,9 @@ export async function executeScheduleAction(schedule: {
   time: string;
   action: string;
 }) {
+  if (ADS_MUTATIONS_DISABLED) {
+    return { affectedCount: 0, disabled: true };
+  }
   const isLive = process.env.FACEBOOK_MODE === "live";
   const campaigns = await db.campaign.findMany({
     where: {

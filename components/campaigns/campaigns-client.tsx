@@ -380,20 +380,19 @@ export default function CampaignsClient({
                       </div>
                     </td>
 
-                    {/* Status Badge */}
+                    {/* Status Badge (tạm khóa bật/tắt - chế độ chỉ đọc) */}
                     <td className="px-3 py-4 text-center">
-                      <button
-                        onClick={() => handleToggleStatus(c.id, c.status)}
-                        disabled={isViewer}
+                      <span
+                        title="Đang tạm khóa thao tác bật/tắt chiến dịch (Chế độ chỉ đọc)"
                         className={cn(
-                          "px-2.5 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer disabled:cursor-default",
+                          "inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border select-none",
                           c.status === "ACTIVE"
                             ? "bg-emerald-950/60 text-emerald-400 border-emerald-900"
                             : "bg-rose-950/60 text-rose-400 border-rose-900"
                         )}
                       >
                         {c.status === "ACTIVE" ? "Đang chạy" : "Đã tắt"}
-                      </button>
+                      </span>
                     </td>
 
                     {/* Budget */}
@@ -420,19 +419,8 @@ export default function CampaignsClient({
                           </button>
                         </div>
                       ) : (
-                        <div className="flex items-center justify-end gap-1.5 group/budget">
+                        <div className="flex items-center justify-end gap-1.5">
                           <span className="tabular-nums text-slate-300">{c.budget.toLocaleString()} đ</span>
-                          {!isViewer && (
-                            <button
-                              onClick={() => {
-                                setEditingBudgetCampaignId(c.id);
-                                setEditingBudgetValue(String(c.budget));
-                              }}
-                              className="opacity-0 group-hover/budget:opacity-100 p-0.5 text-slate-500 hover:text-slate-300 transition-opacity"
-                            >
-                              <Edit className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                         </div>
                       )}
                       <span className="block text-[9px] text-slate-500 font-normal">

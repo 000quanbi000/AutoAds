@@ -9,6 +9,7 @@ import {
 } from "@prisma/client";
 import { requireCronOrEditor } from "@/lib/api-auth";
 import {
+  ADS_MUTATIONS_DISABLED,
   syncFacebookCampaigns,
   pauseFacebookCampaign,
   resumeFacebookCampaign,
@@ -203,6 +204,11 @@ async function runTick(request: Request) {
 
         const metricLabel = `${rule.triggerMetric} (${formatMetric(rule.triggerMetric, metricValue)})`;
         const thresholdLabel = formatMetric(rule.triggerMetric, rule.value);
+
+        // Chế độ chỉ đọc: chỉ cho phép hành động ALERT, chặn toàn bộ bật/tắt & tăng/giảm ngân sách
+        if (ADS_MUTATIONS_DISABLED && rule.action !== "ALERT") {
+          continue;
+        }
 
         // 1. TURN_ON: Bật lại chiến dịch đang PAUSED
         if (rule.action === "TURN_ON" && updatedStatus === "PAUSED") {

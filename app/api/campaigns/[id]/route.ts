@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { type CampaignStatus } from "@prisma/client";
 import { requireEditor } from "@/lib/api-auth";
 import {
+  ADS_MUTATIONS_DISABLED,
   updateFacebookCampaignStatus,
   updateFacebookCampaignBudget,
 } from "@/lib/facebook-api";
@@ -18,6 +19,16 @@ export async function PUT(
     const { id } = await params;
     const body = await request.json();
     const { status, budget, ruleIds } = body;
+
+    if (ADS_MUTATIONS_DISABLED && (status !== undefined || budget !== undefined)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Chức năng bật/tắt chiến dịch và điều chỉnh ngân sách đang tạm khóa (Chế độ chỉ đọc).",
+        },
+        { status: 403 }
+      );
+    }
 
     const updateData: Record<string, any> = {};
     if (status !== undefined) updateData.status = status as CampaignStatus;
