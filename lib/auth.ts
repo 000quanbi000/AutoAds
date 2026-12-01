@@ -22,7 +22,7 @@ const ALLOWED_ADMIN_EMAIL = (process.env.ALLOWED_ADMIN_EMAIL || "kyquan1506@gmai
 
 const ALLOWED_PASSWORD_HASH =
   process.env.ADMIN_PASSWORD_HASH ||
-  "5ecca2c1b0b0f88dac2871d3577d44541d1a65cf19da875b2a7d6708b4758343";
+  "ce9962cb959b811914c0e799b2086db232c812a67de5fdc757f322c5a79f21b8";
 
 function verifyAdminPassword(rawPassword: string): boolean {
   const inputHash = createHash("sha256")
