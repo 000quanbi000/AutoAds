@@ -110,21 +110,64 @@ export async function verifyAndDiscoverFacebookAdAccounts(plainAccessToken: stri
       nextUrl = accData?.paging?.next || null;
     }
 
-    const accounts: DiscoveredFbAdAccount[] = rawAccounts.map((acc) => {
+    // Quét thêm tài khoản thuộc Business Manager (owned_ad_accounts & client_ad_accounts) để không bỏ sót tài khoản nào
+    try {
+      const bizRes = await fetch(
+        `https://graph.facebook.com/${FB_GRAPH_VERSION}/me/businesses?fields=id,name&limit=50&access_token=${encodeURIComponent(
+          token
+        )}`
+      );
+      if (bizRes.ok) {
+        const bizData = await bizRes.json();
+        const businesses: Array<{ id: string }> = Array.isArray(bizData.data) ? bizData.data : [];
+
+        for (const biz of businesses) {
+          for (const edge of ["owned_ad_accounts", "client_ad_accounts"]) {
+            let bizAccUrl: string | null =
+              `https://graph.facebook.com/${FB_GRAPH_VERSION}/${biz.id}/${edge}` +
+              `?fields=id,account_id,name,account_status,currency,balance,amount_spent&limit=100` +
+              `&access_token=${encodeURIComponent(token)}`;
+
+            let bizGuard = 0;
+            while (bizAccUrl && bizGuard < 10) {
+              bizGuard++;
+              const r: Response = await fetch(bizAccUrl);
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const d: any = await r.json().catch(() => ({}));
+              if (!r.ok || d.error) break;
+              if (Array.isArray(d.data)) {
+                rawAccounts.push(...d.data);
+              }
+              bizAccUrl = d?.paging?.next || null;
+            }
+          }
+        }
+      }
+    } catch {
+      // Nếu token không có quyền business_management thì bỏ qua, vẫn giữ đủ kết quả từ /me/adaccounts
+    }
+
+    // Khử trùng lặp theo fbAccountId (act_xxx)
+    const dedupedMap = new Map<string, DiscoveredFbAdAccount>();
+    for (const acc of rawAccounts) {
+      const fbId = acc.id.startsWith("act_") ? acc.id : `act_${acc.account_id || acc.id}`;
+      if (dedupedMap.has(fbId)) continue;
       const currency = (acc.currency || "VND").toUpperCase();
       const statusCode = Number(acc.account_status ?? 1);
       // 1 = ACTIVE, 3 = UNSETTLED (đang nợ ngưỡng nhưng vẫn chạy), 9 = IN_GRACE_PERIOD
       const isRunningAccount = statusCode === 1 || statusCode === 3 || statusCode === 9;
-      return {
-        fbAccountId: acc.id.startsWith("act_") ? acc.id : `act_${acc.account_id || acc.id}`,
+      dedupedMap.set(fbId, {
+        fbAccountId: fbId,
         name: acc.name || `Ad Account ${acc.account_id || acc.id}`,
         status: isRunningAccount ? "ACTIVE" : "PAUSED",
         accountStatusCode: statusCode,
         currency,
         balance: fromFbBudget(acc.balance, currency),
         amountSpent: fromFbBudget(acc.amount_spent, currency),
-      };
-    });
+      });
+    }
+
+    const accounts: DiscoveredFbAdAccount[] = Array.from(dedupedMap.values());
 
     return {
       ok: true,
