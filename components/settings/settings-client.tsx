@@ -37,6 +37,7 @@ interface DiscoveredAccount {
 }
 
 interface SettingsClientProps {
+  isAdmin: boolean;
   stats: {
     adAccountsCount: number;
     campaignsCount: number;
@@ -52,7 +53,7 @@ interface SettingsClientProps {
   };
 }
 
-export default function SettingsClient({ stats, fbConfig }: SettingsClientProps) {
+export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -523,28 +524,30 @@ export default function SettingsClient({ stats, fbConfig }: SettingsClientProps)
               </div>
             </div>
 
-            <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-200">Khởi tạo lại dữ liệu mẫu</h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Xóa sạch dữ liệu hiện tại và reset về bộ dữ liệu mẫu để chạy demo giả lập.
-                </p>
+            {isAdmin && (
+              <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-200">Khởi tạo lại dữ liệu mẫu</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Xóa sạch dữ liệu hiện tại và reset về bộ dữ liệu mẫu để chạy demo giả lập.
+                  </p>
+                </div>
+                <button
+                  onClick={handleSeed}
+                  disabled={seeding || seedDone}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-60 text-white rounded-xl text-sm font-medium transition-colors shrink-0 cursor-pointer"
+                >
+                  {seeding ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : seedDone ? (
+                    <CheckCircle className="w-4 h-4" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4" />
+                  )}
+                  {seedDone ? "Đã khởi tạo!" : "Reset dữ liệu mẫu"}
+                </button>
               </div>
-              <button
-                onClick={handleSeed}
-                disabled={seeding || seedDone}
-                className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-60 text-white rounded-xl text-sm font-medium transition-colors shrink-0 cursor-pointer"
-              >
-                {seeding ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : seedDone ? (
-                  <CheckCircle className="w-4 h-4" />
-                ) : (
-                  <RefreshCw className="w-4 h-4" />
-                )}
-                {seedDone ? "Đã khởi tạo!" : "Reset dữ liệu mẫu"}
-              </button>
-            </div>
+            )}
 
             {message && (
               <div className="mt-4 p-3 bg-blue-950/30 border border-blue-900/50 rounded-xl text-xs text-blue-400 flex items-center gap-2">

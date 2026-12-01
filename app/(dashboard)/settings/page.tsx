@@ -5,9 +5,12 @@ import { db } from "@/lib/db";
 
 export default async function SettingsPage() {
   const session = await auth();
-  if (!session?.user || session.user.role !== "ADMIN") {
+  if (!session?.user || (session.user.role !== "ADMIN" && session.user.role !== "USER")) {
     redirect("/403");
   }
+
+  const isAdmin = session.user.role === "ADMIN";
+  const ownerWhere = isAdmin ? {} : { ownerId: session.user.id };
 
   const [
     adAccountsCount,
@@ -18,13 +21,14 @@ export default async function SettingsPage() {
     logsCount,
     rawAccounts,
   ] = await Promise.all([
-    db.adAccount.count(),
-    db.campaign.count(),
-    db.automationRule.count(),
-    db.systemSchedule.count(),
-    db.systemAlert.count(),
-    db.systemLog.count(),
+    db.adAccount.count({ where: ownerWhere }),
+    db.campaign.count({ where: isAdmin ? {} : { adAccount: { ownerId: session.user.id } } }),
+    db.automationRule.count({ where: ownerWhere }),
+    db.systemSchedule.count({ where: ownerWhere }),
+    db.systemAlert.count({ where: ownerWhere }),
+    db.systemLog.count({ where: ownerWhere }),
     db.adAccount.findMany({
+      where: ownerWhere,
       orderBy: { name: "asc" },
       select: {
         id: true,
@@ -45,6 +49,7 @@ export default async function SettingsPage() {
 
   return (
     <SettingsClient
+      isAdmin={isAdmin}
       stats={{
         adAccountsCount,
         campaignsCount,

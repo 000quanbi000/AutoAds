@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAuth, requireEditor } from "@/lib/api-auth";
+import { requireAuth, requireEditor, getOwnerWhere } from "@/lib/api-auth";
 
 export async function GET() {
   try {
-    const { errorResponse } = await requireAuth();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireAuth();
+    if (errorResponse || !session) return errorResponse!;
 
     const schedules = await db.systemSchedule.findMany({
+      where: getOwnerWhere(session),
       orderBy: { time: "asc" },
     });
     return NextResponse.json(schedules);
@@ -19,13 +20,14 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const { errorResponse } = await requireEditor();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
 
     const body = await request.json();
     const { name, description, time, action } = body;
     const newSchedule = await db.systemSchedule.create({
       data: {
+        ownerId: session.user.id,
         name,
         description,
         time,

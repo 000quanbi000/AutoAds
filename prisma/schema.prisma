@@ -71,6 +71,7 @@ model User {
   id            String     @id @default(cuid())
   name          String?
   email         String     @unique
+  passwordHash  String?
   emailVerified DateTime?
   image         String?
   role          Role       @default(VIEWER)
@@ -78,9 +79,14 @@ model User {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
-  accounts  Account[]
-  sessions  Session[]
-  auditLogs AuditLog[]
+  accounts   Account[]
+  sessions   Session[]
+  auditLogs  AuditLog[]
+  adAccounts AdAccount[]
+  rules      AutomationRule[]
+  schedules  SystemSchedule[]
+  alerts     SystemAlert[]
+  logs       SystemLog[]
 
   @@map("users")
 }
@@ -155,17 +161,21 @@ model AuditLog {
 // ── BẢNG TÀI KHOẢN QUẢNG CÁO (BM / AD ACCOUNTS) ──
 model AdAccount {
   id          String          @id @default(cuid())
-  fbAccountId String?         @unique // Mã ID thật trên Facebook (act_xxx)
+  ownerId     String?         // Nhân sự sở hữu / kết nối tài khoản BM này
+  fbAccountId String?         // Mã ID thật trên Facebook (act_xxx)
   name        String          // Ví dụ: "BM 01 - Chính", "BM 02 - Dự phòng"
   status      AdAccountStatus @default(ACTIVE)
   balance     Float           @default(0)     // Số dư tài khoản quảng cáo
   currency    String          @default("VND")  // Tiền tệ (VND, USD)
-  accessToken String?         @db.Text        // Token dài hạn quảng cáo
+  accessToken String?         @db.Text        // Token dài hạn quảng cáo (mã hóa AES-256-GCM)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
+  owner     User?      @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   campaigns Campaign[]
 
+  @@index([ownerId])
+  @@index([fbAccountId])
   @@map("ad_accounts")
 }
 
@@ -218,6 +228,7 @@ model CampaignSnapshot {
 // ── BẢNG QUY TẮC TỰ ĐỘNG (AUTOMATION RULES) ──
 model AutomationRule {
   id            String         @id @default(cuid())
+  ownerId       String?
   name          String         // Ví dụ: "Tắt khi CPA cao", "Tăng ngân sách +15%"
   status        Boolean        @default(true)  // Bật/tắt quy tắc tự động
   triggerMetric MetricType     // Đo lường: CPA, ROAS, SPEND...
@@ -228,8 +239,10 @@ model AutomationRule {
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
+  owner         User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   campaignRules CampaignRule[]
 
+  @@index([ownerId])
   @@map("automation_rules")
 }
 
@@ -248,6 +261,7 @@ model CampaignRule {
 // ── BẢNG LỊCH TRÌNH HỆ THỐNG (SYSTEM SCHEDULES) ──
 model SystemSchedule {
   id          String   @id @default(cuid())
+  ownerId     String?
   time        String   // Khung giờ chạy hàng ngày, ví dụ: "07:00", "11:30"
   name        String   // Tên lịch trình, ví dụ: "Bật chiến dịch"
   description String?  // Mô tả: "Bật tất cả chiến dịch vào buổi sáng"
@@ -256,24 +270,32 @@ model SystemSchedule {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
   @@map("system_schedules")
 }
 
 // ── BẢNG CẢNH BÁO HỆ THỐNG (SYSTEM ALERTS) ──
 model SystemAlert {
   id         String    @id @default(cuid())
+  ownerId    String?
   type       AlertType @default(WARNING) // DANGER, WARNING, SUCCESS, INFO
   title      String    // Tên tiêu đề cảnh báo
   message    String    @db.Text         // Nội dung chi tiết cảnh báo
   campaignId String?   // Có thể trỏ đến chiến dịch gây ra cảnh báo
   createdAt  DateTime  @default(now())
 
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
   @@map("system_alerts")
 }
 
 // ── BẢNG NHẬT KÝ HỆ THỐNG (SYSTEM LOGS) ──
 model SystemLog {
   id        String    @id @default(cuid())
+  ownerId   String?
   time      DateTime  @default(now())   // Thời điểm thực thi
   action    String    // Loại hoạt động, ví dụ: "Tăng ngân sách"
   target    String    // Đối tượng áp dụng, ví dụ: "CBO - Remarketing 01"
@@ -281,5 +303,8 @@ model SystemLog {
   message   String    @db.Text         // Chi tiết hoạt động
   createdAt DateTime  @default(now())
 
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
   @@map("system_logs")
 }

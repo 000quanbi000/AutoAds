@@ -1,19 +1,18 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { auth } from "@/lib/auth";
+import { requireAuth, getOwnerWhere } from "@/lib/api-auth";
 
 export async function GET(request: Request) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { session, errorResponse } = await requireAuth();
+    if (errorResponse || !session) return errorResponse!;
 
     const { searchParams } = new URL(request.url);
     const limitParam = searchParams.get("limit");
     const take = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 20, 1), 100) : 50;
 
     const logs = await db.systemLog.findMany({
+      where: getOwnerWhere(session),
       orderBy: { time: "desc" },
       take,
     });

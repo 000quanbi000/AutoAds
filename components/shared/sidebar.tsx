@@ -46,7 +46,7 @@ const navItems: NavItem[] = [
   { labelKey: "sidebar.logs", href: "/logs", icon: History },
   { labelKey: "sidebar.users", href: "/users", icon: Users, roles: ["ADMIN"] },
   { labelKey: "sidebar.audit", href: "/audit", icon: ShieldCheck, roles: ["ADMIN"] },
-  { labelKey: "sidebar.settings", href: "/settings", icon: Settings, roles: ["ADMIN"] },
+  { labelKey: "sidebar.settings", href: "/settings", icon: Settings, roles: ["ADMIN", "USER"] },
 ];
 
 interface AdAccount {

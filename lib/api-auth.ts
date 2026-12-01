@@ -50,6 +50,20 @@ export async function requireAdmin() {
   return { session, errorResponse: null };
 }
 
+export function isAdminRole(role?: string | null): boolean {
+  return role === "ADMIN";
+}
+
+export function getOwnerWhere(session: { user: { id: string; role: string } }) {
+  return isAdminRole(session.user.role) ? {} : { ownerId: session.user.id };
+}
+
+export function getCampaignOwnerWhere(session: { user: { id: string; role: string } }) {
+  return isAdminRole(session.user.role)
+    ? {}
+    : { adAccount: { ownerId: session.user.id } };
+}
+
 export async function requireCronOrEditor(request: Request) {
   const cronSecret = process.env.CRON_SECRET;
   const authHeader = request.headers.get("authorization");

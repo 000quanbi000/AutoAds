@@ -10,9 +10,14 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
+  const isAdmin = session.user.role === "ADMIN";
+  const ownerWhere = isAdmin ? {} : { ownerId: session.user.id };
+  const campWhere = isAdmin ? {} : { adAccount: { ownerId: session.user.id } };
+
   const [rawAdAccounts, campaigns, schedules, alerts, logs, rules, initialAnalytics] =
     await Promise.all([
       db.adAccount.findMany({
+        where: ownerWhere,
         select: {
           id: true,
           name: true,
@@ -25,6 +30,7 @@ export default async function DashboardPage() {
         orderBy: { name: "asc" },
       }),
       db.campaign.findMany({
+        where: campWhere,
         include: {
           adAccount: {
             select: {
@@ -43,17 +49,21 @@ export default async function DashboardPage() {
         orderBy: { createdAt: "desc" },
       }),
       db.systemSchedule.findMany({
+        where: ownerWhere,
         orderBy: { time: "asc" },
       }),
       db.systemAlert.findMany({
+        where: ownerWhere,
         orderBy: { createdAt: "desc" },
         take: 10,
       }),
       db.systemLog.findMany({
+        where: ownerWhere,
         orderBy: { time: "desc" },
         take: 10,
       }),
       db.automationRule.findMany({
+        where: ownerWhere,
         orderBy: { name: "asc" },
       }),
       getSnapshotAnalytics("24h"),

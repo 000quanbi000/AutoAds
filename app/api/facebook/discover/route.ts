@@ -10,8 +10,8 @@ import {
 
 export async function POST(request: Request) {
   try {
-    const { errorResponse } = await requireEditor();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
 
     const body = await request.json();
     const { action = "discover", accessToken, accounts, syncNow = true } = body;
@@ -55,24 +55,32 @@ export async function POST(request: Request) {
           ? acc.fbAccountId
           : `act_${acc.fbAccountId}`;
 
-        const saved = await db.adAccount.upsert({
-          where: { fbAccountId: fbId },
-          update: {
-            name: acc.name,
-            status: acc.status === "ACTIVE" ? "ACTIVE" : "PAUSED",
-            balance: acc.balance || 0,
-            currency: acc.currency || "VND",
-            accessToken: encrypted,
-          },
-          create: {
-            fbAccountId: fbId,
-            name: acc.name,
-            status: acc.status === "ACTIVE" ? "ACTIVE" : "PAUSED",
-            balance: acc.balance || 0,
-            currency: acc.currency || "VND",
-            accessToken: encrypted,
-          },
+        const existing = await db.adAccount.findFirst({
+          where: { fbAccountId: fbId, ownerId: session.user.id },
         });
+
+        const saved = existing
+          ? await db.adAccount.update({
+              where: { id: existing.id },
+              data: {
+                name: acc.name,
+                status: acc.status === "ACTIVE" ? "ACTIVE" : "PAUSED",
+                balance: acc.balance || 0,
+                currency: acc.currency || "VND",
+                accessToken: encrypted,
+              },
+            })
+          : await db.adAccount.create({
+              data: {
+                ownerId: session.user.id,
+                fbAccountId: fbId,
+                name: acc.name,
+                status: acc.status === "ACTIVE" ? "ACTIVE" : "PAUSED",
+                balance: acc.balance || 0,
+                currency: acc.currency || "VND",
+                accessToken: encrypted,
+              },
+            });
 
         let syncedCampaigns = 0;
         let syncError: string | undefined;
@@ -96,6 +104,7 @@ export async function POST(request: Request) {
 
       await db.systemLog.create({
         data: {
+          ownerId: session.user.id,
           action: "Kết nối Facebook Ads",
           target: `${imported.length} tài khoản BM`,
           status: "SUCCESS",

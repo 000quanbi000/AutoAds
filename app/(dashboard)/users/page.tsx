@@ -14,7 +14,7 @@ export default async function UsersPage({
   }
 
   const { search = "", page: pageStr = "1" } = await searchParams;
-  const page = parseInt(pageStr);
+  const page = parseInt(pageStr, 10) || 1;
   const limit = 20;
 
   const where = search
@@ -26,7 +26,7 @@ export default async function UsersPage({
       }
     : {};
 
-  const [users, total, pendingInvites] = await Promise.all([
+  const [users, total] = await Promise.all([
     db.user.findMany({
       where,
       select: {
@@ -37,35 +37,34 @@ export default async function UsersPage({
         role: true,
         active: true,
         createdAt: true,
+        _count: {
+          select: { adAccounts: true },
+        },
       },
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,
     }),
     db.user.count({ where }),
-    db.invitation.count({ where: { accepted: false, expiresAt: { gte: new Date() } } }),
-  ]);
-
-  const [invitations] = await Promise.all([
-    db.invitation.findMany({
-      orderBy: { createdAt: "desc" },
-      take: 20,
-    }),
   ]);
 
   return (
     <UsersClient
-      users={users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() }))}
+      users={users.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        image: u.image,
+        role: u.role,
+        active: u.active,
+        adAccountsCount: u._count.adAccounts,
+        createdAt: u.createdAt.toISOString(),
+      }))}
+      currentUserId={session.user.id}
       total={total}
       page={page}
       totalPages={Math.ceil(total / limit)}
       search={search}
-      pendingInvites={pendingInvites}
-      invitations={invitations.map((inv) => ({
-        ...inv,
-        expiresAt: inv.expiresAt.toISOString(),
-        createdAt: inv.createdAt.toISOString(),
-      }))}
     />
   );
 }

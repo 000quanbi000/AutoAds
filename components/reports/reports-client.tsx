@@ -32,6 +32,12 @@ interface AdAccount {
   id: string;
   name: string;
   fbAccountId?: string | null;
+  ownerId?: string | null;
+  owner?: {
+    id: string;
+    name: string | null;
+    email: string;
+  } | null;
 }
 
 interface Campaign {
@@ -79,6 +85,7 @@ export default function ReportsClient() {
 
   // Filter states
   const [keyword, setKeyword] = useState("");
+  const [ownerFilter, setOwnerFilter] = useState("all");
   const [accountFilter, setAccountFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [onlyWithSpend, setOnlyWithSpend] = useState(false);
@@ -146,18 +153,34 @@ export default function ReportsClient() {
     }
   }
 
+  // Danh sách nhân sự sở hữu BM (hiển thị cho Admin lọc theo từng nhân sự)
+  const owners = useMemo(() => {
+    const map = new Map<string, { id: string; label: string }>();
+    for (const c of campaigns) {
+      const owner = c.adAccount?.owner;
+      if (owner?.id) {
+        map.set(owner.id, {
+          id: owner.id,
+          label: owner.name || owner.email,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [campaigns]);
+
   // Danh sách tài khoản BM hiện có trong campaigns
   const adAccounts = useMemo(() => {
     const map = new Map<string, AdAccount>();
     for (const c of campaigns) {
       if (c.adAccount) {
+        if (ownerFilter !== "all" && c.adAccount.ownerId !== ownerFilter) continue;
         map.set(c.adAccount.id, c.adAccount);
       }
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [campaigns]);
+  }, [campaigns, ownerFilter]);
 
-  // Lọc chiến dịch theo từ khóa dịch vụ (hỗ trợ nhập nhiều từ khóa cách nhau bởi dấu phẩy), BM & trạng thái
+  // Lọc chiến dịch theo từ khóa dịch vụ (hỗ trợ nhập nhiều từ khóa cách nhau bởi dấu phẩy), nhân sự, BM & trạng thái
   const filteredCampaigns = useMemo(() => {
     const rawTokens = keyword
       .split(",")
@@ -166,6 +189,7 @@ export default function ReportsClient() {
 
     return campaigns
       .filter((c) => {
+        if (ownerFilter !== "all" && c.adAccount?.ownerId !== ownerFilter) return false;
         if (accountFilter !== "all" && c.adAccountId !== accountFilter) return false;
         if (statusFilter !== "all" && c.status !== statusFilter) return false;
         if (onlyWithSpend && c.spend <= 0) return false;
@@ -178,7 +202,7 @@ export default function ReportsClient() {
         return true;
       })
       .sort((a, b) => b.spend - a.spend);
-  }, [campaigns, keyword, accountFilter, statusFilter, onlyWithSpend]);
+  }, [campaigns, keyword, ownerFilter, accountFilter, statusFilter, onlyWithSpend]);
 
   // Tổng hợp KPI theo đúng tập chiến dịch đang lọc
   const totalSpend = filteredCampaigns.reduce((sum, c) => sum + c.spend, 0);
@@ -413,7 +437,24 @@ export default function ReportsClient() {
         </div>
 
         <div className="flex items-center justify-between flex-wrap gap-2 pt-1 text-[11px] text-slate-400">
-          <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex items-center gap-3 flex-wrap">
+            {owners.length > 0 && (
+              <select
+                value={ownerFilter}
+                onChange={(e) => {
+                  setOwnerFilter(e.target.value);
+                  setAccountFilter("all");
+                }}
+                className="px-2.5 py-1 bg-[#0f172a]/80 border border-slate-700 rounded-lg text-[11px] text-slate-200 focus:outline-none focus:border-blue-500"
+              >
+                <option value="all">Tất cả nhân sự ({owners.length})</option>
+                {owners.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    Nhân sự: {o.label}
+                  </option>
+                ))}
+              </select>
+            )}
             <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
               <input
                 type="checkbox"

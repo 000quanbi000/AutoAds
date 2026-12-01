@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireEditor } from "@/lib/api-auth";
+import { requireEditor, getOwnerWhere } from "@/lib/api-auth";
 import { syncFacebookCampaignsDetailed, type FbDatePreset } from "@/lib/facebook-api";
 
 export async function POST(request: Request) {
   try {
-    const { errorResponse } = await requireEditor();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
 
     const body = await request.json().catch(() => ({}));
     const datePreset = (body.datePreset || "today") as FbDatePreset;
@@ -14,6 +14,7 @@ export async function POST(request: Request) {
 
     const accounts = await db.adAccount.findMany({
       where: {
+        ...getOwnerWhere(session),
         fbAccountId: { not: null },
         accessToken: { not: null },
         ...(adAccountId && adAccountId !== "all" ? { id: adAccountId } : {}),

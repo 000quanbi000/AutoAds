@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { createHash, timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
+import { verifyPassword } from "@/lib/password";
 import type { Role } from "@prisma/client";
 
 declare module "next-auth" {
@@ -16,21 +17,21 @@ declare module "next-auth" {
   }
 }
 
-const ALLOWED_ADMIN_EMAIL = (process.env.ALLOWED_ADMIN_EMAIL || "kyquan1506@gmail.com")
+const OWNER_ADMIN_EMAIL = (process.env.ALLOWED_ADMIN_EMAIL || "kyquan1506@gmail.com")
   .trim()
   .toLowerCase();
 
-const ALLOWED_PASSWORD_HASH =
+const OWNER_PASSWORD_HASH =
   process.env.ADMIN_PASSWORD_HASH ||
   "ce9962cb959b811914c0e799b2086db232c812a67de5fdc757f322c5a79f21b8";
 
-function verifyAdminPassword(rawPassword: string): boolean {
+function verifyOwnerPassword(rawPassword: string): boolean {
   const inputHash = createHash("sha256")
     .update(`autoads-v1:${rawPassword.trim()}`)
     .digest("hex");
 
   const a = Buffer.from(inputHash, "hex");
-  const b = Buffer.from(ALLOWED_PASSWORD_HASH, "hex");
+  const b = Buffer.from(OWNER_PASSWORD_HASH, "hex");
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
 }
@@ -49,17 +50,44 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const inputEmail = String(credentials?.email || "").trim().toLowerCase();
         const inputPassword = String(credentials?.password || "");
 
-        if (inputEmail !== ALLOWED_ADMIN_EMAIL) {
+        if (!inputEmail || !inputPassword) return null;
+
+        // 1. Tài khoản Owner Admin chính
+        if (inputEmail === OWNER_ADMIN_EMAIL && verifyOwnerPassword(inputPassword)) {
+          return {
+            id: "owner-admin-id",
+            email: OWNER_ADMIN_EMAIL,
+            name: "Quân Admin",
+          };
+        }
+
+        // 2. Tài khoản nhân sự nội bộ do Admin cấp trong Database
+        const dbUser = await db.user.findUnique({
+          where: { email: inputEmail },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+            role: true,
+            active: true,
+            passwordHash: true,
+          },
+        });
+
+        if (!dbUser || !dbUser.active || !dbUser.passwordHash) {
           return null;
         }
-        if (!verifyAdminPassword(inputPassword)) {
+
+        if (!verifyPassword(inputPassword, dbUser.passwordHash)) {
           return null;
         }
 
         return {
-          id: "owner-admin-id",
-          email: ALLOWED_ADMIN_EMAIL,
-          name: "Quân Admin",
+          id: dbUser.id,
+          email: dbUser.email,
+          name: dbUser.name || dbUser.email,
+          image: dbUser.image,
         };
       },
     }),
@@ -70,18 +98,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     async jwt({ token, user }) {
       if (user?.email) {
+        const isOwner = user.email.toLowerCase() === OWNER_ADMIN_EMAIL;
         try {
           const dbUser = await db.user.upsert({
-            where: { email: user.email },
+            where: { email: user.email.toLowerCase() },
             update: {
-              name: user.name,
-              role: "ADMIN",
-              active: true,
+              ...(isOwner ? { role: "ADMIN", active: true } : {}),
             },
             create: {
-              email: user.email,
-              name: user.name,
-              role: "ADMIN",
+              email: user.email.toLowerCase(),
+              name: user.name || user.email,
+              role: isOwner ? "ADMIN" : "USER",
               active: true,
             },
             select: { id: true, role: true },
@@ -90,9 +117,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           token.sub = dbUser.id;
           token["role"] = dbUser.role;
         } catch (err) {
-          console.error("[Auth] DB upsert warning, falling back to ADMIN token:", err);
+          console.error("[Auth] DB upsert warning:", err);
           token.sub = user.id || "owner-admin-id";
-          token["role"] = "ADMIN";
+          token["role"] = isOwner ? "ADMIN" : "USER";
         }
       }
       return token;
@@ -100,7 +127,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.sub as string;
-        session.user.role = (token["role"] as Role) ?? "ADMIN";
+        session.user.role = (token["role"] as Role) ?? "USER";
       }
       return session;
     },

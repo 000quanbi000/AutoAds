@@ -9,8 +9,13 @@ export default async function CampaignsPage() {
     redirect("/login");
   }
 
+  const isAdmin = session.user.role === "ADMIN";
+  const ownerWhere = isAdmin ? {} : { ownerId: session.user.id };
+  const campWhere = isAdmin ? {} : { adAccount: { ownerId: session.user.id } };
+
   const [campaigns, adAccounts, rules] = await Promise.all([
     db.campaign.findMany({
+      where: campWhere,
       include: {
         adAccount: {
           select: {
@@ -27,6 +32,7 @@ export default async function CampaignsPage() {
       orderBy: { createdAt: "desc" },
     }),
     db.adAccount.findMany({
+      where: ownerWhere,
       select: {
         id: true,
         name: true,
@@ -34,6 +40,7 @@ export default async function CampaignsPage() {
       orderBy: { name: "asc" },
     }),
     db.automationRule.findMany({
+      where: ownerWhere,
       orderBy: { name: "asc" },
     }),
   ]);

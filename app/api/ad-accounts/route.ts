@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { type AdAccountStatus } from "@prisma/client";
-import { requireAuth, requireEditor } from "@/lib/api-auth";
+import { requireAuth, requireEditor, getOwnerWhere } from "@/lib/api-auth";
 import { encryptToken } from "@/lib/crypto";
 
 function sanitizeAccount<T extends { accessToken?: string | null }>(acc: T) {
@@ -14,10 +14,16 @@ function sanitizeAccount<T extends { accessToken?: string | null }>(acc: T) {
 
 export async function GET() {
   try {
-    const { errorResponse } = await requireAuth();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireAuth();
+    if (errorResponse || !session) return errorResponse!;
 
     const accounts = await db.adAccount.findMany({
+      where: getOwnerWhere(session),
+      include: {
+        owner: {
+          select: { id: true, name: true, email: true },
+        },
+      },
       orderBy: { name: "asc" },
     });
     return NextResponse.json(accounts.map(sanitizeAccount));
@@ -29,8 +35,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const { errorResponse } = await requireEditor();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
 
     const body = await request.json();
     const { name, fbAccountId, balance, currency, status, accessToken } = body;
@@ -47,6 +53,7 @@ export async function POST(request: Request) {
 
     const account = await db.adAccount.create({
       data: {
+        ownerId: session.user.id,
         name: String(name).trim(),
         fbAccountId: fbAccountId ? String(fbAccountId).trim() : null,
         status: (status as AdAccountStatus) || "ACTIVE",

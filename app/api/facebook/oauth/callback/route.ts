@@ -12,8 +12,8 @@ import {
 export async function GET(request: NextRequest) {
   const origin = new URL(request.url).origin;
 
-  const { errorResponse } = await requireEditor();
-  if (errorResponse) {
+  const { session, errorResponse } = await requireEditor();
+  if (errorResponse || !session) {
     return NextResponse.redirect(new URL("/login", origin));
   }
 
@@ -73,24 +73,32 @@ export async function GET(request: NextRequest) {
     let totalCampaigns = 0;
 
     for (const acc of discovered.accounts) {
-      const saved = await db.adAccount.upsert({
-        where: { fbAccountId: acc.fbAccountId },
-        update: {
-          name: acc.name,
-          status: acc.status,
-          balance: acc.balance,
-          currency: acc.currency,
-          accessToken: encrypted,
-        },
-        create: {
-          fbAccountId: acc.fbAccountId,
-          name: acc.name,
-          status: acc.status,
-          balance: acc.balance,
-          currency: acc.currency,
-          accessToken: encrypted,
-        },
+      const existing = await db.adAccount.findFirst({
+        where: { fbAccountId: acc.fbAccountId, ownerId: session.user.id },
       });
+
+      const saved = existing
+        ? await db.adAccount.update({
+            where: { id: existing.id },
+            data: {
+              name: acc.name,
+              status: acc.status,
+              balance: acc.balance,
+              currency: acc.currency,
+              accessToken: encrypted,
+            },
+          })
+        : await db.adAccount.create({
+            data: {
+              ownerId: session.user.id,
+              fbAccountId: acc.fbAccountId,
+              name: acc.name,
+              status: acc.status,
+              balance: acc.balance,
+              currency: acc.currency,
+              accessToken: encrypted,
+            },
+          });
 
       if (saved.status === "ACTIVE") {
         const syncRes = await syncFacebookCampaignsDetailed(saved.id);
@@ -100,6 +108,7 @@ export async function GET(request: NextRequest) {
 
     await db.systemLog.create({
       data: {
+        ownerId: session.user.id,
         action: "Kết nối Facebook OAuth",
         target: discovered.user?.name || "Facebook User",
         status: "SUCCESS",

@@ -7,7 +7,7 @@ const publicRoutes = ["/login", "/403", "/invite/accept"];
 
 const roleRoutes: Record<string, string[]> = {
   "/users": ["ADMIN"],
-  "/settings": ["ADMIN"],
+  "/settings": ["ADMIN", "USER"],
   "/audit": ["ADMIN"],
 };
 

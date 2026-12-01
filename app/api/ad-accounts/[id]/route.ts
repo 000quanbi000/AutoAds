@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { type AdAccountStatus } from "@prisma/client";
-import { requireEditor } from "@/lib/api-auth";
+import { requireEditor, isAdminRole } from "@/lib/api-auth";
 import { syncFacebookCampaignsDetailed } from "@/lib/facebook-api";
 import { encryptToken } from "@/lib/crypto";
 
@@ -18,10 +18,19 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { errorResponse } = await requireEditor();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
 
     const { id } = await params;
+
+    const existing = await db.adAccount.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ success: false, error: "Không tìm thấy tài khoản BM" }, { status: 404 });
+    }
+    if (!isAdminRole(session.user.role) && existing.ownerId !== session.user.id) {
+      return NextResponse.json({ success: false, error: "Bạn không có quyền sửa tài khoản BM này" }, { status: 403 });
+    }
+
     const body = await request.json();
     const { name, fbAccountId, balance, currency, status, accessToken, clearToken, syncNow } = body;
 
@@ -81,10 +90,18 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { errorResponse } = await requireEditor();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
 
     const { id } = await params;
+    const existing = await db.adAccount.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ success: false, error: "Không tìm thấy tài khoản BM" }, { status: 404 });
+    }
+    if (!isAdminRole(session.user.role) && existing.ownerId !== session.user.id) {
+      return NextResponse.json({ success: false, error: "Bạn không có quyền xóa tài khoản BM này" }, { status: 403 });
+    }
+
     await db.adAccount.delete({
       where: { id },
     });

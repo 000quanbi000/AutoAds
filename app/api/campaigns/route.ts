@@ -1,18 +1,22 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAuth, requireEditor } from "@/lib/api-auth";
+import { requireAuth, requireEditor, getCampaignOwnerWhere, isAdminRole } from "@/lib/api-auth";
 
 export async function GET(request: Request) {
   try {
-    const { errorResponse } = await requireAuth();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireAuth();
+    if (errorResponse || !session) return errorResponse!;
 
     const { searchParams } = new URL(request.url);
     const adAccountId = searchParams.get("adAccountId");
+    const ownerIdParam = searchParams.get("ownerId");
 
-    const where: Record<string, any> = {};
+    const where: Record<string, any> = { ...getCampaignOwnerWhere(session) };
     if (adAccountId && adAccountId !== "all") {
       where.adAccountId = adAccountId;
+    }
+    if (isAdminRole(session.user.role) && ownerIdParam && ownerIdParam !== "all") {
+      where.adAccount = { ...(where.adAccount || {}), ownerId: ownerIdParam };
     }
 
     const campaigns = await db.campaign.findMany({
@@ -26,6 +30,10 @@ export async function GET(request: Request) {
             balance: true,
             currency: true,
             fbAccountId: true,
+            ownerId: true,
+            owner: {
+              select: { id: true, name: true, email: true },
+            },
           },
         },
         campaignRules: {
