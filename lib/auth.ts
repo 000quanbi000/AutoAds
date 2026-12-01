@@ -1,6 +1,6 @@
 import NextAuth from "next-auth";
-import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
+import { createHash, timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
 import type { Role } from "@prisma/client";
 
@@ -16,22 +16,29 @@ declare module "next-auth" {
   }
 }
 
-const hasGoogleOAuth = Boolean(
-  process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
-);
+const ALLOWED_ADMIN_EMAIL = (process.env.ALLOWED_ADMIN_EMAIL || "kyquan1506@gmail.com")
+  .trim()
+  .toLowerCase();
+
+const ALLOWED_PASSWORD_HASH =
+  process.env.ADMIN_PASSWORD_HASH ||
+  "5ecca2c1b0b0f88dac2871d3577d44541d1a65cf19da875b2a7d6708b4758343";
+
+function verifyAdminPassword(rawPassword: string): boolean {
+  const inputHash = createHash("sha256")
+    .update(`autoads-v1:${rawPassword.trim()}`)
+    .digest("hex");
+
+  const a = Buffer.from(inputHash, "hex");
+  const b = Buffer.from(ALLOWED_PASSWORD_HASH, "hex");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   secret: process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET,
   providers: [
-    ...(hasGoogleOAuth
-      ? [
-          Google({
-            clientId: process.env.GOOGLE_CLIENT_ID!,
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-          }),
-        ]
-      : []),
     Credentials({
       name: "Credentials",
       credentials: {
@@ -39,26 +46,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        const allowDemoAdmin =
-          process.env.NODE_ENV !== "production" || process.env.ALLOW_DEMO_ADMIN === "true";
-        if (!allowDemoAdmin) {
-          return null;
-        }
-
         const inputEmail = String(credentials?.email || "").trim().toLowerCase();
         const inputPassword = String(credentials?.password || "");
 
-        const expectedEmail = (process.env.DEMO_ADMIN_EMAIL || "admin@autoads.com").toLowerCase();
-        const expectedPassword = process.env.DEMO_ADMIN_PASSWORD || "admin";
-
-        if (inputEmail === expectedEmail && inputPassword === expectedPassword) {
-          return {
-            id: "admin-dev-id",
-            email: expectedEmail,
-            name: "System Admin",
-          };
+        if (inputEmail !== ALLOWED_ADMIN_EMAIL) {
+          return null;
         }
-        return null;
+        if (!verifyAdminPassword(inputPassword)) {
+          return null;
+        }
+
+        return {
+          id: "owner-admin-id",
+          email: ALLOWED_ADMIN_EMAIL,
+          name: "Quân Admin",
+        };
       },
     }),
   ],
@@ -68,25 +70,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     async jwt({ token, user }) {
       if (user?.email) {
-        const superadminEmail = process.env.SUPERADMIN_EMAIL;
-        const expectedDemoEmail = (process.env.DEMO_ADMIN_EMAIL || "admin@autoads.com").toLowerCase();
-        const isSuper =
-          (superadminEmail && user.email.toLowerCase() === superadminEmail.toLowerCase()) ||
-          user.email.toLowerCase() === expectedDemoEmail;
-
         try {
           const dbUser = await db.user.upsert({
             where: { email: user.email },
             update: {
               name: user.name,
-              image: user.image,
-              ...(isSuper ? { role: "ADMIN", active: true } : {}),
+              role: "ADMIN",
+              active: true,
             },
             create: {
               email: user.email,
               name: user.name,
-              image: user.image,
-              role: isSuper ? "ADMIN" : "VIEWER",
+              role: "ADMIN",
               active: true,
             },
             select: { id: true, role: true },
@@ -95,9 +90,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           token.sub = dbUser.id;
           token["role"] = dbUser.role;
         } catch (err) {
-          console.error("[Auth] DB upsert warning, falling back to session token role:", err);
-          token.sub = user.id || "admin-dev-id";
-          token["role"] = isSuper ? "ADMIN" : "VIEWER";
+          console.error("[Auth] DB upsert warning, falling back to ADMIN token:", err);
+          token.sub = user.id || "owner-admin-id";
+          token["role"] = "ADMIN";
         }
       }
       return token;
@@ -105,7 +100,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.sub as string;
-        session.user.role = (token["role"] as Role) ?? "VIEWER";
+        session.user.role = (token["role"] as Role) ?? "ADMIN";
       }
       return session;
     },

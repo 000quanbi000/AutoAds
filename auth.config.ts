@@ -1,9 +1,4 @@
 import type { NextAuthConfig } from "next-auth";
-import Google from "next-auth/providers/google";
-
-const hasGoogleOAuth = Boolean(
-  process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
-);
 
 export const authConfig: NextAuthConfig = {
   trustHost: true,
@@ -11,16 +6,7 @@ export const authConfig: NextAuthConfig = {
   session: {
     strategy: "jwt",
   },
-  providers: [
-    ...(hasGoogleOAuth
-      ? [
-          Google({
-            clientId: process.env.GOOGLE_CLIENT_ID!,
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-          }),
-        ]
-      : []),
-  ],
+  providers: [],
   pages: {
     signIn: "/login",
     error: "/login",
