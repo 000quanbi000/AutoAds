@@ -113,10 +113,12 @@ export async function verifyAndDiscoverFacebookAdAccounts(plainAccessToken: stri
     const accounts: DiscoveredFbAdAccount[] = rawAccounts.map((acc) => {
       const currency = (acc.currency || "VND").toUpperCase();
       const statusCode = Number(acc.account_status ?? 1);
+      // 1 = ACTIVE, 3 = UNSETTLED (đang nợ ngưỡng nhưng vẫn chạy), 9 = IN_GRACE_PERIOD
+      const isRunningAccount = statusCode === 1 || statusCode === 3 || statusCode === 9;
       return {
         fbAccountId: acc.id.startsWith("act_") ? acc.id : `act_${acc.account_id || acc.id}`,
         name: acc.name || `Ad Account ${acc.account_id || acc.id}`,
-        status: statusCode === 1 ? "ACTIVE" : "PAUSED",
+        status: isRunningAccount ? "ACTIVE" : "PAUSED",
         accountStatusCode: statusCode,
         currency,
         balance: fromFbBudget(acc.balance, currency),
@@ -194,6 +196,32 @@ export interface FbSyncOptions {
   datePreset?: FbDatePreset;
   since?: string; // YYYY-MM-DD
   until?: string; // YYYY-MM-DD
+  includeActiveZeroSpend?: boolean;
+}
+
+const META_RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80004]);
+
+async function fetchMetaJsonWithRetry(url: string, maxRetries = 2): Promise<{ ok: boolean; status: number; data: any }> {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const res = await fetch(url);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data: any = await res.json().catch(() => ({}));
+    const errCode = Number(data?.error?.code ?? 0);
+
+    if (res.ok && !data?.error) {
+      return { ok: true, status: res.status, data };
+    }
+
+    const isRateLimit = res.status === 429 || META_RATE_LIMIT_CODES.has(errCode);
+    if (isRateLimit && attempt < maxRetries) {
+      const delayMs = 1500 * (attempt + 1);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      continue;
+    }
+
+    return { ok: false, status: res.status, data };
+  }
+  return { ok: false, status: 500, data: { error: { message: "Vượt quá số lần thử lại Meta API" } } };
 }
 
 interface RawInsightRow {
@@ -272,28 +300,19 @@ export async function syncFacebookCampaignsDetailed(
       `?level=campaign&${timeQuery}&fields=${encodeURIComponent(insightsFields)}&limit=500` +
       `&access_token=${encodeURIComponent(accessToken)}`;
 
-    // 2. Gọi song song danh sách chiến dịch đang ACTIVE để lấy trạng thái & daily_budget mới nhất
-    const activeCampsUrl =
-      `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/campaigns` +
-      `?fields=id,name,status,daily_budget&effective_status=${encodeURIComponent(
-        JSON.stringify(["ACTIVE"])
-      )}&limit=500&access_token=${encodeURIComponent(accessToken)}`;
-
-    const [firstInsightsRes, activeCampsRes] = await Promise.all([
-      fetch(firstInsightsUrl),
-      fetch(activeCampsUrl),
-    ]);
-
-    const firstInsightsData = await firstInsightsRes.json();
-    if (!firstInsightsRes.ok || firstInsightsData.error) {
+    // Gọi duy nhất 1 request /insights?level=campaign (có retry chống rate-limit) để tiết kiệm 50% hạn mức Meta API
+    const firstInsights = await fetchMetaJsonWithRetry(firstInsightsUrl);
+    if (!firstInsights.ok) {
       return {
         ok: false,
         syncedCount: 0,
         error:
-          firstInsightsData?.error?.message ||
-          `Lỗi Facebook Insights API (HTTP ${firstInsightsRes.status})`,
+          firstInsights.data?.error?.message ||
+          `Lỗi Facebook Insights API (HTTP ${firstInsights.status})`,
       };
     }
+
+    const firstInsightsData = firstInsights.data;
 
     // Gom tất cả các trang insights (nếu tài khoản có > 500 chiến dịch phát sinh chi tiêu)
     const allInsightRows: RawInsightRow[] = Array.isArray(firstInsightsData.data)
@@ -304,22 +323,25 @@ export async function syncFacebookCampaignsDetailed(
     let pageGuard = 0;
     while (nextInsightsUrl && pageGuard < 10) {
       pageGuard++;
-      const pageRes: Response = await fetch(nextInsightsUrl);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const pageData: any = await pageRes.json();
-      if (!pageRes.ok || pageData.error) break;
-      if (Array.isArray(pageData.data)) {
-        allInsightRows.push(...pageData.data);
+      const pageRes = await fetchMetaJsonWithRetry(nextInsightsUrl);
+      if (!pageRes.ok) break;
+      if (Array.isArray(pageRes.data?.data)) {
+        allInsightRows.push(...pageRes.data.data);
       }
-      nextInsightsUrl = pageData?.paging?.next || null;
+      nextInsightsUrl = pageRes.data?.paging?.next || null;
     }
 
-    // Map các chiến dịch đang ACTIVE (để biết trạng thái & ngân sách)
+    // Chỉ gọi thêm /campaigns khi được yêu cầu cụ thể (sync đơn lẻ), bỏ qua khi quét hàng loạt 46 TK để tránh Rate Limit
     const activeMap = new Map<string, { name: string; budget: number }>();
-    if (activeCampsRes.ok) {
-      const activeData = await activeCampsRes.json();
-      if (Array.isArray(activeData.data)) {
-        for (const c of activeData.data) {
+    if (opts.includeActiveZeroSpend) {
+      const activeCampsUrl =
+        `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/campaigns` +
+        `?fields=id,name,status,daily_budget&effective_status=${encodeURIComponent(
+          JSON.stringify(["ACTIVE"])
+        )}&limit=500&access_token=${encodeURIComponent(accessToken)}`;
+      const activeRes = await fetchMetaJsonWithRetry(activeCampsUrl, 1);
+      if (activeRes.ok && Array.isArray(activeRes.data?.data)) {
+        for (const c of activeRes.data.data) {
           activeMap.set(c.id, {
             name: c.name,
             budget: fromFbBudget(c.daily_budget, currency),
@@ -389,7 +411,7 @@ export async function syncFacebookCampaignsDetailed(
       mergedMap.set(row.campaign_id, {
         id: row.campaign_id,
         name: row.campaign_name || activeMeta?.name || `Campaign ${row.campaign_id}`,
-        status: activeMeta ? "ACTIVE" : "PAUSED",
+        status: activeMeta || spend > 0 ? "ACTIVE" : "PAUSED",
         budget: activeMeta?.budget || 0,
         spend,
         impressions,

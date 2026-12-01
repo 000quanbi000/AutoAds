@@ -139,22 +139,14 @@ export default function ReportsClient() {
     setSyncProgress(null);
 
     try {
-      // 1. Lấy danh sách tài khoản Facebook cần đồng bộ
+      // 1. Lấy TOÀN BỘ danh sách tài khoản Facebook cần đồng bộ (không bỏ sót TK bị UNSETTLED / DISABLED / IN_GRACE_PERIOD)
       let accountIdsToSync: string[] = [];
       if (accountFilter !== "all") {
         accountIdsToSync = [accountFilter];
       } else {
-        const listRes = await fetch("/api/facebook/sync-all?onlyActive=true");
-        const listData = await listRes.json();
-        const activeList: Array<{ id: string }> = listData.accounts || [];
-
-        if (activeList.length > 0) {
-          accountIdsToSync = activeList.map((a) => a.id);
-        } else {
-          const allRes = await fetch("/api/facebook/sync-all");
-          const allData = await allRes.json();
-          accountIdsToSync = (allData.accounts || []).map((a: { id: string }) => a.id);
-        }
+        const allRes = await fetch("/api/facebook/sync-all");
+        const allData = await allRes.json();
+        accountIdsToSync = (allData.accounts || []).map((a: { id: string }) => a.id);
       }
 
       if (accountIdsToSync.length === 0) {
@@ -165,8 +157,8 @@ export default function ReportsClient() {
         return;
       }
 
-      // 2. Chia lô 5 tài khoản/lượt, chạy song song 2 lượt cùng lúc (tổng 10 TK song song -> chống timeout Vercel)
-      const BATCH_SIZE = 5;
+      // 2. Chia lô 3 tài khoản/lượt, chạy tuần tự từng lô (mỗi lô gọi 3 TK song song -> an toàn tuyệt đối dưới Meta Rate Limit)
+      const BATCH_SIZE = 3;
       const batches: string[][] = [];
       for (let i = 0; i < accountIdsToSync.length; i += BATCH_SIZE) {
         batches.push(accountIdsToSync.slice(i, i + BATCH_SIZE));
@@ -182,7 +174,7 @@ export default function ReportsClient() {
         totalCampaigns: 0,
       });
 
-      const CONCURRENCY = 2;
+      const CONCURRENCY = 1;
       let batchIndex = 0;
 
       const worker = async () => {

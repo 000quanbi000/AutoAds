@@ -233,15 +233,14 @@ export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsCli
   }
 
   async function handleSyncAllChunked() {
-    const activeRealAccounts = realApiAccounts.filter((a) => a.status === "ACTIVE");
-    const targetAccounts = activeRealAccounts.length > 0 ? activeRealAccounts : realApiAccounts;
+    const targetAccounts = realApiAccounts;
     if (targetAccounts.length === 0) return;
 
     setSyncingAll(true);
     setFbNotice(null);
     setSyncAllProgress({ done: 0, total: targetAccounts.length, campaigns: 0 });
 
-    const BATCH_SIZE = 5;
+    const BATCH_SIZE = 3;
     const batches: string[][] = [];
     for (let i = 0; i < targetAccounts.length; i += BATCH_SIZE) {
       batches.push(targetAccounts.slice(i, i + BATCH_SIZE).map((a) => a.id));
@@ -276,7 +275,7 @@ export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsCli
       }
     };
 
-    await Promise.all(Array.from({ length: Math.min(2, batches.length) }, () => worker()));
+    await worker();
     setSyncingAll(false);
     setFbNotice({
       type: "success",
