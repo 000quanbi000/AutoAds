@@ -1,89 +1,76 @@
-# 📋 CHANGELOG — Marketing Admin App
+# 📋 CHANGELOG — AutoAds Facebook
 
-> Cập nhật lần cuối: 2026-04-21
+> **Cập nhật lần cuối:** 2026-12-01  
+> **Production URL:** https://auto-ads-xlfd.vercel.app/  
+> **Repository:** https://github.com/000quanbi000/AutoAds  
+> **Trạng thái vận hành hiện tại:** **Chế độ Chỉ đọc an toàn (Read-Only Monitoring & Reporting)** — Đang tạm khóa toàn bộ thao tác bật/tắt chiến dịch và tăng/giảm ngân sách lên Facebook (`ENABLE_ADS_MUTATIONS !== "true"`).
 
 ---
 
 ## ✅ Đã Hoàn Thành
 
-### Phase 1–4 (Core App)
-- Auth (NextAuth JWT), phân quyền ADMIN/USER
-- Calendar — lịch nội dung theo tháng/tuần
-- Posts — quản lý bài đăng
-- Scripts — kịch bản video, version history
-- Analytics — charts, metrics (Impressions, Clicks, Chi tiêu, ROAS)
-- User Management — invite, phân quyền
-- Audit Log — lịch sử hoạt động
+### 1. Hạ tầng & Triển khai Production (Vercel + NeonDB)
+- Triển khai thành công lên **Vercel** kết hợp **Neon Serverless PostgreSQL** (`neon-cordovan-mirror`).
+- Tạo [scripts/vercel-db-push.mjs](scripts/vercel-db-push.mjs) tự động đồng bộ Prisma Schema lên PostgreSQL cloud mỗi lần deploy (chỉ chạy khi có `DATABASE_URL` cloud).
+- Chuẩn hóa Next.js 16: chuyển `middleware.ts` sang [proxy.ts](proxy.ts), tự động giải mã chuỗi kết nối `prisma+postgres://` cho môi trường local trong [lib/db.ts](lib/db.ts).
 
-### Phase 5 (Automation)
-- Vercel cron `sync-ads` (daily) — đồng bộ dữ liệu quảng cáo
-- Script version history UI + API restore
+### 2. Kiến trúc Nội bộ Đa nhân sự & Đa BM (Internal Multi-Tenant)
+- **Xác thực nội bộ bảo mật** ([lib/auth.ts](lib/auth.ts), [lib/password.ts](lib/password.ts)):
+  - Gỡ bỏ tài khoản demo mặc định và Google OAuth công khai.
+  - Tài khoản Owner Admin (`kyquan1506@gmail.com`) xác thực bằng SHA-256 salted hash; tài khoản nhân sự nội bộ dùng `scrypt` salted hash.
+- **Trang Quản lý nhân sự (`/users`)** ([users-client.tsx](components/users/users-client.tsx), [api/users/route.ts](app/api/users/route.ts)):
+  - Admin cấp tài khoản mới (Họ tên, Email, Mật khẩu, Vai trò `ADMIN` / `USER` / `VIEWER`), đặt lại mật khẩu, khóa/mở khóa tài khoản và theo dõi số BM mỗi nhân sự quản lý.
+- **Cô lập dữ liệu theo `ownerId`** ([schema.prisma](prisma/schema.prisma), [lib/api-auth.ts](lib/api-auth.ts)):
+  - Nhân sự (`USER`) chỉ nhìn thấy và thao tác trên BM, chiến dịch, quy tắc, lịch trình, cảnh báo, nhật ký của chính mình.
+  - Quản trị viên (`ADMIN`) xem được tổng hợp toàn công ty và có bộ lọc theo từng nhân sự.
+- Khóa xác thực/phân quyền cho toàn bộ API routes (`/api/campaigns`, `/api/rules`, `/api/schedules`, `/api/ad-accounts`, `/api/alerts`, `/api/logs`, `/api/facebook/*`, `/api/simulator/*`).
 
-### Phase 6 (Mobile)
-- Responsive layout — hamburger menu, sidebar overlay
-- Mobile-friendly header
+### 3. Kết nối Facebook Marketing API v20.0 & Tối ưu quét số lượng lớn BM
+- **Mã hóa Access Token chuẩn `AES-256-GCM`** ([lib/crypto.ts](lib/crypto.ts)) trước khi lưu Database và giải mã trong suốt khi gọi Graph API.
+- **Hỗ trợ 2 phương thức kết nối** tại `/settings` (mở cho cả `ADMIN` và `USER`):
+  - **Kết nối 1-Click (Facebook OAuth)** ([api/facebook/oauth/start](app/api/facebook/oauth/start/route.ts), [callback](app/api/facebook/oauth/callback/route.ts)) — tự động đổi sang Long-lived Token (~60 ngày).
+  - **Dán Access Token / System User Token** ([api/facebook/discover](app/api/facebook/discover/route.ts)).
+- **Quét toàn bộ tài khoản quảng cáo không giới hạn:** Hỗ trợ phân trang `paging.next` trên `/me/adaccounts` kết hợp quét `owned_ad_accounts` & `client_ad_accounts` trong mọi Business Manager, tự khử trùng lặp.
+- **Đồng bộ siêu tốc & khớp 100% Trình quản lý quảng cáo** ([lib/facebook-api.ts](lib/facebook-api.ts), [api/facebook/sync-all](app/api/facebook/sync-all/route.ts)):
+  - Chuyển sang gọi trực tiếp `/act_xxx/insights?level=campaign` (phân trang đầy đủ, bao gồm cả chiến dịch đã tắt/xóa có phát sinh chi tiêu trong kỳ).
+  - Hỗ trợ tiền tệ không thập phân (`VND`, `JPY`, `KRW`...) và đọc doanh thu thực tế từ `action_values`.
+  - Reset sạch số liệu cũ của tài khoản BM trước khi ghi số mới (tránh cộng dồn khung ngày cũ), ghi DB theo lô `$transaction`.
+  - Đồng bộ chia lô (**3 tài khoản/lượt**, có tự động **retry** khi đụng Meta Rate Limit, quét đủ 100% tài khoản bao gồm cả `UNSETTLED` / `IN_GRACE_PERIOD` / `DISABLED`) kèm **thanh tiến độ realtime**.
 
-### Phase 7 (TikTok Integration)
-- TikTok Marketing API — OAuth flow
-- Real data sync từ TikTok API
-- TikTok connection banner trên Analytics (cho admin)
+### 4. Báo cáo Quảng cáo theo Dịch vụ (`/reports`)
+- Thêm cột `messagingConversations` vào Database lấy chuẩn **Lượt bắt đầu trò chuyện qua tin nhắn** (`onsite_conversion.messaging_conversation_started_7d`) và **Lượt mua** (`omni_purchase` / `purchase` / `fb_pixel_purchase`).
+- **Thanh lọc mạnh mẽ** ([reports-client.tsx](components/reports/reports-client.tsx)):
+  - Lọc theo **từ khóa dịch vụ** (không phân biệt dấu tiếng Việt, hỗ trợ nhiều từ khóa cách nhau bằng dấu phẩy `,`).
+  - Lọc theo **Nhân sự** (cho Admin), **Tài khoản quảng cáo (BM)**, **Trạng thái**, **Chỉ hiện chiến dịch có chi tiêu**.
+  - Chọn khung thời gian đồng bộ trực tiếp từ Facebook: **Hôm nay**, **Hôm qua**, **7 ngày qua**, **30 ngày qua**, **Tháng này**, và **Tùy chỉnh ngày (`Từ ngày → Đến ngày`)**.
+- Hiển thị đầy đủ **Tổng chi tiêu**, **Lượt bắt đầu trò chuyện (+ Chi phí/Tin nhắn)**, **Lượt mua (+ Chi phí/Lượt mua)**, dòng **TỔNG CỘNG**, biểu đồ cột xếp hạng và xuất **Excel (CSV chuẩn UTF-8 BOM)** / **In PDF**.
 
-### Phase 8 (Video Plan Enhancements)
-- Mini dashboard thống kê theo trạng thái, người viết, mảng
-- Filter Author / Category
-- Color-coded dropdowns (Tiến độ, Mảng, Note)
-
-### Phase 9 (i18n)
-- Multi-language support (Tiếng Việt / English)
-- Cookie-based language switching
-- Vietnamese as default
-
----
-
-## 🔴 TODO — UI/UX Fixes (từ audit 2026-04-21)
-
-### HIGH PRIORITY (Làm trước)
-
-- [x] **Fix header title** — đã fix: `DashboardShell` tự map route → tên trang tiếng Việt
-
-- [x] **Đồng nhất ngôn ngữ sidebar** — đã đổi toàn bộ sang Tiếng Việt trong `vi.json`
-
-### MEDIUM PRIORITY
-
-- [x] **Video Plan — ẩn/hiện cột** — đã thêm dropdown "Cột" với checkbox từng cột, badge đếm số cột đang ẩn
-
-- [x] **Kịch bản — cải thiện empty state** — đã thêm illustration, gradient icon, CTA "Tạo kịch bản đầu tiên"
-
-- [ ] **Analytics — ẩn nút "Tạo mock data" với user thường**
-  - Button này chỉ dành cho dev/admin
-  - Ẩn nếu không phải ADMIN hoặc không phải môi trường dev
-
-- [x] **Dashboard — lấp đầy whitespace dưới** — thêm 3 widget: Tiến độ tháng (progress bar), Deadline 7 ngày, Hoạt động gần đây + Quick access card đẹp hơn
-
-### LOW PRIORITY
-
-- [x] **Mobile — metric cards 2 cột** — đã fix: dashboard KPI grid dùng `grid-cols-2` trên mobile
-
-- [x] **Calendar — cải thiện event styling** — đã tăng font chip (11px), tăng chiều cao ô (150px/200px), thêm emoji kênh vào chip, status dot lớn hơn, SidePanel card thêm category badge + shadow
-
-- [x] **Breadcrumb navigation** — đã tạo component tự động từ pathname, tiếng Việt, tự ẩn ở trang gốc /dashboard
-
-- [x] **Sidebar hover animation** — đã thêm `duration-150` + `hover:translate-x-0.5` smooth
+### 5. Dashboard, Lịch sử chỉ số & Trải nghiệm người dùng
+- Sửa lỗi nút "Làm mới dữ liệu" trên Dashboard không còn reset DB.
+- Thêm bảng `CampaignSnapshot` và API `/api/analytics/snapshots` hỗ trợ bộ lọc biểu đồ lịch sử **`24 giờ` / `7 ngày` / `30 ngày`** cùng `% biến động so với hôm qua` tính từ dữ liệu thật.
+- Chuông thông báo tương tác trên Header ([header.tsx](components/shared/header.tsx)), hỗ trợ gửi Email cảnh báo khẩn cấp qua Resend ([lib/notifications.ts](lib/notifications.ts)).
+- Dọn sạch các component thừa từ template cũ và cập nhật Breadcrumb/Sidebar chuẩn tiếng Việt.
 
 ---
 
-## 💡 Ý Tưởng Tính Năng Mới (Backlog)
+## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)
 
-- [ ] Notification center (bell icon hiện tại chưa có chức năng)
-- [ ] Export báo cáo PDF/Excel từ Analytics
-- [ ] Dark mode toggle
-- [ ] Dashboard widgets tùy chỉnh (drag & drop)
-- [ ] Bulk actions trong bảng Video Plan (xóa nhiều, đổi trạng thái hàng loạt)
+> Đã khóa ở cả **3 lớp** (Facebook Graph API, Backend API, và giao diện UI) để đảm bảo an toàn tuyệt đối cho các tài khoản quảng cáo đang chạy thật của công ty:
+
+- [ ] **Bật / Tắt chiến dịch quảng cáo** (Dashboard, trang Chiến dịch, API `PUT /api/campaigns/[id]`)
+- [ ] **Tăng / Giảm ngân sách chiến dịch** (trang Chiến dịch, trang Ngân sách, API `PUT /api/campaigns/[id]`)
+- [ ] **Tự động thực thi Quy tắc & Lịch trình có thay đổi trạng thái/ngân sách** (`TURN_ON`, `TURN_OFF`, `INCREASE_BUDGET`, `DECREASE_BUDGET`, `AUTO_SCALE`, nút "Chạy ngay" Lịch trình)
+
+**Cách mở lại sau này:**
+1. Thêm biến môi trường `ENABLE_ADS_MUTATIONS="true"` trên Vercel (hoặc `.env.local`).
+2. Mở lại các nút thao tác trên UI tại `dashboard-client.tsx`, `campaigns-client.tsx`, `budgets-client.tsx`, `schedules-client.tsx`.
 
 ---
 
-## 🔧 Technical Debt
+## 💡 Backlog — Ý tưởng nâng cấp tiếp theo
 
-- [ ] Chuẩn hóa error handling — một số API chưa có proper error messages
-- [ ] Thêm loading skeletons cho tất cả các trang (hiện chỉ có một số)
-- [ ] Unit tests cho API routes quan trọng
+- [ ] **Tách tổng chi tiêu theo từng loại tiền tệ (`VND` / `USD`)** trên Dashboard & Báo cáo (hoặc tự động quy đổi tỷ giá USD → VND) khi công ty chạy song song cả TK tiền Việt và tiền Đô.
+- [ ] **Lưu bộ từ khóa dịch vụ cố định (Saved Service Presets)** như `Nâng mũi`, `Cắt mí`, `Hút mỡ`, `Nâng ngực` thành các nút bấm lọc 1-click trên trang Báo cáo.
+- [ ] **Cảnh báo qua Telegram / Zalo Bot** khi chi tiêu vượt ngưỡng hoặc giá Tin nhắn / CPA tăng đột biến.
+- [ ] **Báo cáo lịch sử theo ngày cho từng tài khoản/dịch vụ** (lưu snapshot tự động cuối mỗi ngày qua Cron Job).
+- [ ] **Gửi duyệt Meta App Review (Live Mode)** nếu sau này muốn mở cho đối tác/khách hàng ngoài công ty dùng mà không cần add vào mục Tester.
