@@ -1,0 +1,28 @@
+{
+  "sidebar": {
+    "dashboard": "Dashboard",
+    "campaigns": "Campaigns",
+    "rules": "Automation Rules",
+    "schedules": "Schedules",
+    "budgets": "Budgets",
+    "reports": "Reports",
+    "alerts": "Alerts",
+    "logs": "System Logs",
+    "users": "Users",
+    "audit": "Audit Logs",
+    "adAccounts": "Ad Accounts",
+    "settings": "Settings",
+    "title": "Auto Ads",
+    "subtitle": "Facebook Automation",
+    "closeMenu": "Close menu",
+    "role": "Role:"
+  },
+  "header": {
+    "openMenu": "Open menu",
+    "logout": "Logout",
+    "defaultUser": "User",
+    "language": "Language",
+    "vietnamese": "Tiếng Việt",
+    "english": "English"
+  }
+}

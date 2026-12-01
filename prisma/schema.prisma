@@ -1,0 +1,285 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  USER
+  VIEWER
+}
+
+enum AdAccountStatus {
+  ACTIVE    // Hoạt động
+  PAUSED    // Tạm dừng
+}
+
+enum CampaignStatus {
+  ACTIVE    // Đang chạy
+  PAUSED    // Đã tắt
+  ARCHIVED  // Lưu trữ
+}
+
+enum BudgetType {
+  CBO       // Campaign Budget Optimization (Ngân sách chiến dịch)
+  ABO       // Adset Budget Optimization (Ngân sách nhóm quảng cáo)
+}
+
+enum AlertType {
+  DANGER    // Cảnh báo đỏ (🔴 Chi tiêu vượt ngưỡng, lỗi nặng)
+  WARNING   // Cảnh báo vàng (🟡 CPA cao, ROAS thấp)
+  SUCCESS   // Thành công (🟢 Bật/Tắt theo khung giờ thành công)
+  INFO      // Thông tin (🔵 Lên lịch tự động tăng ngân sách)
+}
+
+enum LogStatus {
+  SUCCESS   // Thành công
+  FAILED    // Thất bại
+}
+
+enum MetricType {
+  CPA
+  ROAS
+  SPEND     // Chi tiêu
+  REVENUE   // Doanh thu
+  CLICKS
+  IMPRESSIONS
+}
+
+enum RuleOperator {
+  GREATER_THAN // Lớn hơn (>)
+  LESS_THAN    // Nhỏ hơn (<)
+  EQUAL        // Bằng (=)
+}
+
+enum RuleAction {
+  TURN_ON          // Bật quảng cáo
+  TURN_OFF         // Tắt quảng cáo
+  INCREASE_BUDGET  // Tăng ngân sách
+  DECREASE_BUDGET  // Giảm ngân sách
+  ALERT            // Gửi cảnh báo
+  AUTO_SCALE       // Tự động scale
+}
+
+model User {
+  id            String     @id @default(cuid())
+  name          String?
+  email         String     @unique
+  emailVerified DateTime?
+  image         String?
+  role          Role       @default(VIEWER)
+  active        Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  accounts  Account[]
+  sessions  Session[]
+  auditLogs AuditLog[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  id         String   @id @default(cuid()) // added explicit id for verification tokens map if needed
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Invitation {
+  id        String   @id @default(cuid())
+  email     String
+  role      Role
+  token     String   @unique
+  expiresAt DateTime
+  accepted  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("invitations")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String
+  action     String
+  resource   String
+  resourceId String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+// ── BẢNG TÀI KHOẢN QUẢNG CÁO (BM / AD ACCOUNTS) ──
+model AdAccount {
+  id          String          @id @default(cuid())
+  fbAccountId String?         @unique // Mã ID thật trên Facebook (act_xxx)
+  name        String          // Ví dụ: "BM 01 - Chính", "BM 02 - Dự phòng"
+  status      AdAccountStatus @default(ACTIVE)
+  balance     Float           @default(0)     // Số dư tài khoản quảng cáo
+  currency    String          @default("VND")  // Tiền tệ (VND, USD)
+  accessToken String?         @db.Text        // Token dài hạn quảng cáo
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  campaigns Campaign[]
+
+  @@map("ad_accounts")
+}
+
+// ── BẢNG CHIẾN DỊCH QUẢNG CÁO (CAMPAIGNS) ──
+model Campaign {
+  id           String         @id @default(cuid())
+  adAccountId  String
+  name         String         // Ví dụ: "CBO - Remarketing 01"
+  status       CampaignStatus @default(ACTIVE)
+  budgetType   BudgetType     @default(CBO)
+  budget       Float          @default(0)     // Ngân sách hàng ngày
+  spend        Float          @default(0)     // Chi tiêu hôm nay
+  impressions            Int            @default(0)     // Hiển thị hôm nay
+  clicks                 Int            @default(0)     // Lượt click hôm nay
+  messagingConversations Int            @default(0)     // Lượt bắt đầu trò chuyện qua tin nhắn
+  conversions            Int            @default(0)     // Lượt mua (Purchases) hôm nay
+  revenue      Float          @default(0)     // Doanh thu hôm nay
+  cpa          Float          @default(0)     // CPA hôm nay
+  roas         Float          @default(0)     // ROAS hôm nay
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  adAccount     AdAccount          @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  campaignRules CampaignRule[]
+  snapshots     CampaignSnapshot[]
+
+  @@map("campaigns")
+}
+
+// ── BẢNG LỊCH SỬ CHỈ SỐ CHIẾN DỊCH THEO THỜI GIAN (CAMPAIGN SNAPSHOTS) ──
+model CampaignSnapshot {
+  id          String   @id @default(cuid())
+  campaignId  String
+  spend       Float    @default(0)
+  revenue     Float    @default(0)
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  conversions Int      @default(0)
+  cpa         Float    @default(0)
+  roas        Float    @default(0)
+  recordedAt  DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([recordedAt])
+  @@index([campaignId, recordedAt])
+  @@map("campaign_snapshots")
+}
+
+// ── BẢNG QUY TẮC TỰ ĐỘNG (AUTOMATION RULES) ──
+model AutomationRule {
+  id            String         @id @default(cuid())
+  name          String         // Ví dụ: "Tắt khi CPA cao", "Tăng ngân sách +15%"
+  status        Boolean        @default(true)  // Bật/tắt quy tắc tự động
+  triggerMetric MetricType     // Đo lường: CPA, ROAS, SPEND...
+  operator      RuleOperator   // Phép toán so sánh: GREATER_THAN, LESS_THAN...
+  value         Float          // Giá trị ngưỡng kích hoạt (Ví dụ: 50000)
+  action        RuleAction     // Hành động: TURN_OFF, INCREASE_BUDGET...
+  actionValue   Float?         // Lượng tăng/giảm nếu có (Ví dụ: 15 cho +15% ngân sách)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  campaignRules CampaignRule[]
+
+  @@map("automation_rules")
+}
+
+// ── BẢNG TRUNG GIAN GÁN QUY TẮC VÀO CHIẾN DỊCH (CAMPAIGN RULES) ──
+model CampaignRule {
+  campaignId String
+  ruleId     String
+
+  campaign Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  rule     AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, ruleId])
+  @@map("campaign_rules")
+}
+
+// ── BẢNG LỊCH TRÌNH HỆ THỐNG (SYSTEM SCHEDULES) ──
+model SystemSchedule {
+  id          String   @id @default(cuid())
+  time        String   // Khung giờ chạy hàng ngày, ví dụ: "07:00", "11:30"
+  name        String   // Tên lịch trình, ví dụ: "Bật chiến dịch"
+  description String?  // Mô tả: "Bật tất cả chiến dịch vào buổi sáng"
+  action      String   // Mô tả hành động kích hoạt
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_schedules")
+}
+
+// ── BẢNG CẢNH BÁO HỆ THỐNG (SYSTEM ALERTS) ──
+model SystemAlert {
+  id         String    @id @default(cuid())
+  type       AlertType @default(WARNING) // DANGER, WARNING, SUCCESS, INFO
+  title      String    // Tên tiêu đề cảnh báo
+  message    String    @db.Text         // Nội dung chi tiết cảnh báo
+  campaignId String?   // Có thể trỏ đến chiến dịch gây ra cảnh báo
+  createdAt  DateTime  @default(now())
+
+  @@map("system_alerts")
+}
+
+// ── BẢNG NHẬT KÝ HỆ THỐNG (SYSTEM LOGS) ──
+model SystemLog {
+  id        String    @id @default(cuid())
+  time      DateTime  @default(now())   // Thời điểm thực thi
+  action    String    // Loại hoạt động, ví dụ: "Tăng ngân sách"
+  target    String    // Đối tượng áp dụng, ví dụ: "CBO - Remarketing 01"
+  status    LogStatus @default(SUCCESS) // SUCCESS, FAILED
+  message   String    @db.Text         // Chi tiết hoạt động
+  createdAt DateTime  @default(now())
+
+  @@map("system_logs")
+}

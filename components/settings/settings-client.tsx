@@ -1,0 +1,604 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import {
+  Settings,
+  RefreshCw,
+  CheckCircle,
+  Loader2,
+  Database,
+  AlertCircle,
+  Link2,
+  Search,
+  KeyRound,
+  ShieldCheck,
+  ExternalLink,
+} from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { cn } from "@/lib/utils";
+
+interface ConnectedAccount {
+  id: string;
+  name: string;
+  fbAccountId: string | null;
+  status: string;
+  currency: string;
+  balance: number;
+  hasToken: boolean;
+}
+
+interface DiscoveredAccount {
+  fbAccountId: string;
+  name: string;
+  status: "ACTIVE" | "PAUSED";
+  currency: string;
+  balance: number;
+  amountSpent: number;
+}
+
+interface SettingsClientProps {
+  stats: {
+    adAccountsCount: number;
+    campaignsCount: number;
+    rulesCount: number;
+    schedulesCount: number;
+    alertsCount: number;
+    logsCount: number;
+  };
+  fbConfig: {
+    isLiveMode: boolean;
+    hasOAuthApp: boolean;
+    connectedAccounts: ConnectedAccount[];
+  };
+}
+
+export default function SettingsClient({ stats, fbConfig }: SettingsClientProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Seed states
+  const [seeding, setSeeding] = useState(false);
+  const [seedDone, setSeedDone] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  // Facebook Connection states
+  const [fbToken, setFbToken] = useState("");
+  const [discovering, setDiscovering] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [syncingAccountId, setSyncingAccountId] = useState<string | null>(null);
+  const [fbUser, setFbUser] = useState<{ id: string; name: string } | null>(null);
+  const [discoveredAccounts, setDiscoveredAccounts] = useState<DiscoveredAccount[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [fbNotice, setFbNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    const connected = searchParams.get("fb_connected");
+    const campaigns = searchParams.get("fb_campaigns");
+    const fbError = searchParams.get("fb_error");
+
+    if (connected) {
+      setFbNotice({
+        type: "success",
+        text: `Kết nối Facebook OAuth thành công ${connected} tài khoản quảng cáo và đồng bộ ${campaigns || 0} chiến dịch thật!`,
+      });
+    } else if (fbError) {
+      const readableError =
+        fbError === "missing_app_config"
+          ? "Chưa khai báo FACEBOOK_APP_ID và FACEBOOK_APP_SECRET trong file .env.local. Bạn có thể dùng cách dán Access Token ngay bên dưới."
+          : fbError === "invalid_state"
+          ? "Phiên xác thực OAuth đã hết hạn. Vui lòng thử kết nối lại."
+          : `Lỗi kết nối Facebook: ${fbError}`;
+      setFbNotice({ type: "error", text: readableError });
+    }
+  }, [searchParams]);
+
+  async function handleDiscoverAccounts(e: React.FormEvent) {
+    e.preventDefault();
+    if (!fbToken.trim()) return;
+
+    setDiscovering(true);
+    setFbNotice(null);
+    setDiscoveredAccounts([]);
+    setFbUser(null);
+
+    try {
+      const res = await fetch("/api/facebook/discover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "discover",
+          accessToken: fbToken.trim(),
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        setFbNotice({
+          type: "error",
+          text: data.error || "Không thể xác thực Token Facebook.",
+        });
+        return;
+      }
+
+      setFbUser(data.user || null);
+      const list: DiscoveredAccount[] = data.accounts || [];
+      setDiscoveredAccounts(list);
+      setSelectedIds(new Set(list.map((a) => a.fbAccountId)));
+
+      if (list.length === 0) {
+        setFbNotice({
+          type: "error",
+          text: `Xác thực thành công (${data.user?.name}), nhưng Token này chưa được gán quyền vào tài khoản quảng cáo (Ad Account) nào.`,
+        });
+      } else {
+        setFbNotice({
+          type: "success",
+          text: `Xác thực thành công tài khoản "${data.user?.name}" — tìm thấy ${list.length} tài khoản quảng cáo Facebook!`,
+        });
+      }
+    } catch {
+      setFbNotice({ type: "error", text: "Lỗi kết nối máy chủ khi kiểm tra Token." });
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
+  function toggleSelectAccount(fbId: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fbId)) next.delete(fbId);
+      else next.add(fbId);
+      return next;
+    });
+  }
+
+  async function handleImportSelected() {
+    const accountsToImport = discoveredAccounts.filter((a) => selectedIds.has(a.fbAccountId));
+    if (accountsToImport.length === 0) return;
+
+    setImporting(true);
+    setFbNotice(null);
+
+    try {
+      const res = await fetch("/api/facebook/discover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "import",
+          accessToken: fbToken.trim(),
+          accounts: accountsToImport,
+          syncNow: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setFbNotice({
+          type: "error",
+          text: data.error || "Nhập tài khoản thất bại.",
+        });
+        return;
+      }
+
+      setFbNotice({
+        type: "success",
+        text: `Đã kết nối & mã hóa Token cho ${data.importedCount} tài khoản BM, đồng bộ thành công ${data.totalCampaigns} chiến dịch thật từ Facebook!`,
+      });
+      setFbToken("");
+      setDiscoveredAccounts([]);
+      router.refresh();
+    } catch {
+      setFbNotice({ type: "error", text: "Lỗi kết nối khi nhập tài khoản Facebook." });
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function handleSyncSingleAccount(accountId: string, accountName: string) {
+    setSyncingAccountId(accountId);
+    setFbNotice(null);
+    try {
+      const res = await fetch(`/api/ad-accounts/${accountId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ syncNow: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFbNotice({
+          type: "error",
+          text: `Đồng bộ "${accountName}" thất bại: ${data.error}`,
+        });
+      } else {
+        setFbNotice({
+          type: "success",
+          text: `Đã đồng bộ thành công ${data.syncedCount ?? 0} chiến dịch mới nhất cho "${accountName}"!`,
+        });
+        router.refresh();
+      }
+    } catch {
+      setFbNotice({ type: "error", text: "Lỗi kết nối khi đồng bộ chiến dịch." });
+    } finally {
+      setSyncingAccountId(null);
+    }
+  }
+
+  async function handleSeed() {
+    if (
+      !confirm(
+        "Hành động này sẽ XÓA TOÀN BỘ dữ liệu hiện tại trong cơ sở dữ liệu và khởi tạo lại dữ liệu mẫu của AutoAds. Bạn có chắc chắn muốn tiếp tục?"
+      )
+    ) {
+      return;
+    }
+
+    setSeeding(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/simulator/seed", {
+        method: "POST",
+      });
+      if (res.ok) {
+        setSeedDone(true);
+        setMessage("Khởi tạo dữ liệu mẫu thành công! Đang tải lại trang...");
+        setTimeout(() => {
+          router.refresh();
+          window.location.reload();
+        }, 1500);
+      } else {
+        setMessage("Có lỗi xảy ra khi khởi tạo dữ liệu.");
+      }
+    } catch (error) {
+      setMessage("Có lỗi xảy ra: " + (error instanceof Error ? error.message : String(error)));
+    } finally {
+      setSeeding(false);
+    }
+  }
+
+  const realApiAccounts = fbConfig.connectedAccounts.filter((a) => a.hasToken && a.fbAccountId);
+
+  return (
+    <div className="space-y-6 max-w-5xl text-slate-100">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-blue-500/10 border border-blue-500/20 rounded-xl text-blue-400">
+            <Settings className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold">Cấu hình hệ thống & Kết nối Facebook Ads</h1>
+            <p className="text-xs text-slate-400">
+              Kết nối tài khoản quảng cáo thật (Meta Marketing API) hoặc quản lý dữ liệu giả lập
+            </p>
+          </div>
+        </div>
+
+        <span
+          className={cn(
+            "px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5",
+            fbConfig.isLiveMode
+              ? "bg-emerald-950/50 border-emerald-800 text-emerald-400"
+              : "bg-blue-950/50 border-blue-800 text-blue-400"
+          )}
+        >
+          <span
+            className={cn(
+              "w-2 h-2 rounded-full animate-pulse",
+              fbConfig.isLiveMode ? "bg-emerald-400" : "bg-blue-400"
+            )}
+          />
+          {fbConfig.isLiveMode ? "FACEBOOK_MODE = LIVE" : "FACEBOOK_MODE = SIMULATOR"}
+        </span>
+      </div>
+
+      {/* ── PHẦN 1: TRUNG TÂM KẾT NỐI FACEBOOK ADS THẬT ── */}
+      <div className="bg-[#1e293b]/50 backdrop-blur-md rounded-2xl border border-blue-900/50 p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-black text-xl shadow-lg shadow-blue-600/30">
+              f
+            </div>
+            <div>
+              <h2 className="font-bold text-sm text-white">
+                Kết nối tài khoản quảng cáo Facebook (Meta Marketing API v20.0)
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Token được mã hóa chuẩn <strong className="text-slate-200">AES-256-GCM</strong> trước khi lưu Database
+              </p>
+            </div>
+          </div>
+
+          <a
+            href="/api/facebook/oauth/start"
+            className={cn(
+              "inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shrink-0",
+              fbConfig.hasOAuthApp
+                ? "bg-[#1877F2] hover:bg-[#166fe5] text-white shadow-lg shadow-blue-600/20"
+                : "bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+            )}
+          >
+            <Link2 className="w-4 h-4" />
+            Kết nối 1-Click (Facebook OAuth)
+          </a>
+        </div>
+
+        {fbNotice && (
+          <div
+            className={cn(
+              "p-3.5 rounded-xl border text-xs flex items-start gap-2.5 leading-relaxed",
+              fbNotice.type === "success"
+                ? "bg-emerald-950/40 border-emerald-800 text-emerald-300"
+                : "bg-rose-950/40 border-rose-800 text-rose-300"
+            )}
+          >
+            {fbNotice.type === "success" ? (
+              <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <span>{fbNotice.text}</span>
+          </div>
+        )}
+
+        {/* Form dán System User Token / Access Token để quét toàn bộ BM */}
+        <form onSubmit={handleDiscoverAccounts} className="space-y-3">
+          <label className="block text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+            <KeyRound className="w-3.5 h-3.5 text-blue-400" />
+            Cách nhanh nhất: Dán Facebook Access Token / System User Token (Không cần cấu hình App OAuth)
+          </label>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="password"
+              value={fbToken}
+              onChange={(e) => setFbToken(e.target.value)}
+              placeholder="Dán mã Token (EAABwzLixnjYBO...) có quyền ads_read & ads_management"
+              className="flex-1 px-3.5 py-2.5 bg-[#0f172a]/80 border border-slate-700 rounded-xl text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
+            />
+            <button
+              type="submit"
+              disabled={discovering || !fbToken.trim()}
+              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-colors shrink-0 cursor-pointer"
+            >
+              {discovering ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Search className="w-4 h-4" />
+              )}
+              Kiểm tra & Quét tài khoản Ads
+            </button>
+          </div>
+        </form>
+
+        {/* Kết quả quét danh sách Ad Accounts */}
+        {discoveredAccounts.length > 0 && (
+          <div className="p-4 bg-[#0f172a]/70 border border-blue-900/50 rounded-xl space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <p className="text-xs font-bold text-white">
+                Tài khoản quảng cáo tìm thấy từ Facebook ({fbUser?.name}) — chọn tài khoản muốn kết nối:
+              </p>
+              <button
+                type="button"
+                onClick={handleImportSelected}
+                disabled={importing || selectedIds.size === 0}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                {importing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                )}
+                Kết nối & Đồng bộ {selectedIds.size} tài khoản ngay
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-800/80 max-h-60 overflow-y-auto">
+              {discoveredAccounts.map((acc) => {
+                const checked = selectedIds.has(acc.fbAccountId);
+                return (
+                  <label
+                    key={acc.fbAccountId}
+                    className="flex items-center justify-between gap-3 py-2.5 px-2 hover:bg-slate-800/30 rounded-lg cursor-pointer text-xs"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSelectAccount(acc.fbAccountId)}
+                        className="rounded border-slate-600 bg-slate-900 text-blue-600"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-200 truncate">{acc.name}</p>
+                        <p className="text-[10px] text-slate-400 font-mono">
+                          {acc.fbAccountId} · {acc.currency}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={cn(
+                        "px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0",
+                        acc.status === "ACTIVE"
+                          ? "bg-emerald-950/60 text-emerald-400 border border-emerald-900"
+                          : "bg-slate-800 text-slate-400"
+                      )}
+                    >
+                      {acc.status === "ACTIVE" ? "Hoạt động" : "Tạm dừng"}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Danh sách tài khoản BM đã kết nối API thật */}
+        {realApiAccounts.length > 0 && (
+          <div className="pt-3 border-t border-slate-800 space-y-2.5">
+            <p className="text-xs font-semibold text-slate-300">
+              Tài khoản BM đã kết nối Facebook API ({realApiAccounts.length}):
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {realApiAccounts.map((acc) => (
+                <div
+                  key={acc.id}
+                  className="flex items-center justify-between gap-3 p-3 bg-[#0f172a]/60 border border-slate-800 rounded-xl text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-200 truncate">{acc.name}</p>
+                    <p className="text-[10px] text-slate-400 font-mono truncate">
+                      {acc.fbAccountId} · {acc.currency}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSyncSingleAccount(acc.id, acc.name)}
+                    disabled={syncingAccountId === acc.id}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-950/50 hover:bg-blue-900/50 border border-blue-800/60 text-blue-300 rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    {syncingAccountId === acc.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    Đồng bộ ngay
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Hướng dẫn ngắn lấy System User Token */}
+        <div className="p-3.5 bg-slate-900/70 border border-slate-800 rounded-xl text-[11px] text-slate-400 space-y-1.5 leading-relaxed">
+          <p className="font-semibold text-slate-200 flex items-center gap-1.5">
+            <ExternalLink className="w-3.5 h-3.5 text-blue-400" />
+            Hướng dẫn 3 bước để chạy tự động 100% với Facebook Ads thật:
+          </p>
+          <p>
+            1. Vào <strong>Meta Business Settings → Users → System Users</strong> → tạo System User (quyền Admin) → gán tài khoản quảng cáo cần chạy → bấm <strong>Generate Token</strong> chọn quyền <code className="text-blue-300">ads_read</code> và <code className="text-blue-300">ads_management</code>.
+          </p>
+          <p>
+            2. Dán Token vừa tạo vào ô phía trên và bấm <strong>Kiểm tra &amp; Quét tài khoản Ads</strong> → chọn BM và đồng bộ chiến dịch thật về hệ thống.
+          </p>
+          <p>
+            3. Khi sẵn sàng cho quy tắc tự động bật/tắt &amp; tăng ngân sách thật trên Facebook, thêm <code className="text-emerald-300">FACEBOOK_MODE=live</code> vào file <code className="text-slate-200">.env.local</code> rồi khởi động lại server.
+          </p>
+        </div>
+      </div>
+
+      {/* ── PHẦN 2: THỐNG KÊ DB & SIMULATOR ── */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="md:col-span-2 space-y-6">
+          <div className="bg-[#1e293b]/50 backdrop-blur-md rounded-2xl border border-slate-800 p-6">
+            <div className="flex items-center gap-3 mb-6">
+              <Database className="w-5 h-5 text-blue-400" />
+              <div>
+                <h2 className="font-semibold text-sm">Trạng thái Cơ sở dữ liệu</h2>
+                <p className="text-xs text-slate-400">Số lượng bản ghi hiện có trong hệ thống</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              <div className="bg-[#0f172a]/40 border border-slate-800/80 rounded-xl p-4">
+                <p className="text-xs text-slate-400">Tài khoản quảng cáo</p>
+                <p className="text-2xl font-bold text-blue-400 mt-1">{stats.adAccountsCount}</p>
+              </div>
+              <div className="bg-[#0f172a]/40 border border-slate-800/80 rounded-xl p-4">
+                <p className="text-xs text-slate-400">Chiến dịch Ads</p>
+                <p className="text-2xl font-bold text-indigo-400 mt-1">{stats.campaignsCount}</p>
+              </div>
+              <div className="bg-[#0f172a]/40 border border-slate-800/80 rounded-xl p-4">
+                <p className="text-xs text-slate-400">Quy tắc tự động</p>
+                <p className="text-2xl font-bold text-emerald-400 mt-1">{stats.rulesCount}</p>
+              </div>
+              <div className="bg-[#0f172a]/40 border border-slate-800/80 rounded-xl p-4">
+                <p className="text-xs text-slate-400">Lịch trình chạy</p>
+                <p className="text-2xl font-bold text-amber-400 mt-1">{stats.schedulesCount}</p>
+              </div>
+              <div className="bg-[#0f172a]/40 border border-slate-800/80 rounded-xl p-4">
+                <p className="text-xs text-slate-400">Cảnh báo hệ thống</p>
+                <p className="text-2xl font-bold text-rose-400 mt-1">{stats.alertsCount}</p>
+              </div>
+              <div className="bg-[#0f172a]/40 border border-slate-800/80 rounded-xl p-4">
+                <p className="text-xs text-slate-400">Nhật ký hoạt động</p>
+                <p className="text-2xl font-bold text-teal-400 mt-1">{stats.logsCount}</p>
+              </div>
+            </div>
+
+            <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-200">Khởi tạo lại dữ liệu mẫu</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Xóa sạch dữ liệu hiện tại và reset về bộ dữ liệu mẫu để chạy demo giả lập.
+                </p>
+              </div>
+              <button
+                onClick={handleSeed}
+                disabled={seeding || seedDone}
+                className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-60 text-white rounded-xl text-sm font-medium transition-colors shrink-0 cursor-pointer"
+              >
+                {seeding ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : seedDone ? (
+                  <CheckCircle className="w-4 h-4" />
+                ) : (
+                  <RefreshCw className="w-4 h-4" />
+                )}
+                {seedDone ? "Đã khởi tạo!" : "Reset dữ liệu mẫu"}
+              </button>
+            </div>
+
+            {message && (
+              <div className="mt-4 p-3 bg-blue-950/30 border border-blue-900/50 rounded-xl text-xs text-blue-400 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{message}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right column - Mode Info */}
+        <div className="space-y-6">
+          <div className="bg-[#1e293b]/50 backdrop-blur-md rounded-2xl border border-slate-800 p-6">
+            <h3 className="font-semibold text-sm text-slate-200 mb-4 flex items-center gap-2">
+              <span
+                className={cn(
+                  "w-2 h-2 rounded-full animate-ping",
+                  fbConfig.isLiveMode ? "bg-emerald-500" : "bg-blue-500"
+                )}
+              />
+              Thông tin chế độ vận hành
+            </h3>
+            <div className="space-y-4 text-xs text-slate-300">
+              <p className="leading-relaxed">
+                Hệ thống hiện đang ở chế độ{" "}
+                <strong className={fbConfig.isLiveMode ? "text-emerald-400" : "text-blue-400"}>
+                  {fbConfig.isLiveMode ? "Live Facebook API" : "Giả lập (Simulator)"}
+                </strong>
+                .
+              </p>
+              <div className="space-y-2.5 pt-2 border-t border-slate-800/80">
+                <div className="flex justify-between">
+                  <span className="text-slate-400">BM đã gắn Token:</span>
+                  <span className="font-semibold text-emerald-400">{realApiAccounts.length} tài khoản</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Facebook OAuth App:</span>
+                  <span className="font-semibold text-blue-400">
+                    {fbConfig.hasOAuthApp ? "Đã cấu hình" : "Chưa khai báo"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Bảo mật Token:</span>
+                  <span className="font-semibold text-indigo-400">AES-256-GCM</span>
+                </div>
+              </div>
+              <div className="p-3 bg-amber-950/20 border border-amber-900/30 rounded-xl text-[11px] text-amber-400/85 mt-2">
+                💡 Dù đang ở chế độ <strong>Simulator</strong>, bạn vẫn có thể dán Token phía trên và bấm{" "}
+                <strong>Đồng bộ ngay</strong> để kéo thử dữ liệu chiến dịch thật từ Facebook về xem trước!
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+# Prevent leaking local env files and build artifacts on Vercel CLI deploys
+.env
+.env.*
+.next
+node_modules
+tsconfig.tsbuildinfo

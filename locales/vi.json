@@ -1,0 +1,28 @@
+{
+  "sidebar": {
+    "dashboard": "Tổng quan",
+    "campaigns": "Chiến dịch",
+    "rules": "Quy tắc tự động",
+    "schedules": "Lịch trình",
+    "budgets": "Ngân sách",
+    "reports": "Báo cáo",
+    "alerts": "Cảnh báo",
+    "logs": "Nhật ký hệ thống",
+    "users": "Người dùng",
+    "audit": "Nhật ký quản trị",
+    "adAccounts": "Tài khoản quảng cáo",
+    "settings": "Cài đặt",
+    "title": "Auto Ads",
+    "subtitle": "Facebook Automation",
+    "closeMenu": "Đóng menu",
+    "role": "Quyền:"
+  },
+  "header": {
+    "openMenu": "Mở menu",
+    "logout": "Đăng xuất",
+    "defaultUser": "Người dùng",
+    "language": "Ngôn ngữ",
+    "vietnamese": "Tiếng Việt",
+    "english": "English"
+  }
+}
