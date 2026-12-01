@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 interface AdAccount {
   id: string;
   name: string;
+  currency?: string;
   fbAccountId?: string | null;
   ownerId?: string | null;
   owner?: {
@@ -63,7 +64,7 @@ const DATE_PRESET_LABELS: Record<string, string> = {
   last_7d: "7 ngày qua",
   last_30d: "30 ngày qua",
   this_month: "Tháng này",
-  maximum: "Toàn thời gian",
+  custom: "Tùy chỉnh ngày...",
 };
 
 /**
@@ -91,8 +92,16 @@ export default function ReportsClient() {
   const [onlyWithSpend, setOnlyWithSpend] = useState(false);
 
   // Sync Facebook states
+  const todayIso = new Date().toISOString().slice(0, 10);
   const [datePreset, setDatePreset] = useState("today");
+  const [customSince, setCustomSince] = useState(todayIso);
+  const [customUntil, setCustomUntil] = useState(todayIso);
   const [syncing, setSyncing] = useState(false);
+  const [syncProgress, setSyncProgress] = useState<{
+    doneAccounts: number;
+    totalAccounts: number;
+    totalCampaigns: number;
+  } | null>(null);
   const [syncNotice, setSyncNotice] = useState<{ type: "success" | "error"; text: string } | null>(
     null
   );
@@ -116,34 +125,128 @@ export default function ReportsClient() {
     }
   }
 
-  async function handleSyncFacebook(targetPreset?: string) {
-    const presetToUse = targetPreset || datePreset;
+  async function handleSyncFacebook() {
+    if (datePreset === "custom" && (!customSince || !customUntil || customSince > customUntil)) {
+      setSyncNotice({
+        type: "error",
+        text: "Vui lòng chọn khoảng ngày hợp lệ (Từ ngày phải nhỏ hơn hoặc bằng Đến ngày).",
+      });
+      return;
+    }
+
     setSyncing(true);
     setSyncNotice(null);
+    setSyncProgress(null);
+
     try {
-      const res = await fetch("/api/facebook/sync-all", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          datePreset: presetToUse,
-          adAccountId: accountFilter,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
+      // 1. Lấy danh sách tài khoản Facebook cần đồng bộ
+      let accountIdsToSync: string[] = [];
+      if (accountFilter !== "all") {
+        accountIdsToSync = [accountFilter];
+      } else {
+        const listRes = await fetch("/api/facebook/sync-all?onlyActive=true");
+        const listData = await listRes.json();
+        const activeList: Array<{ id: string }> = listData.accounts || [];
+
+        if (activeList.length > 0) {
+          accountIdsToSync = activeList.map((a) => a.id);
+        } else {
+          const allRes = await fetch("/api/facebook/sync-all");
+          const allData = await allRes.json();
+          accountIdsToSync = (allData.accounts || []).map((a: { id: string }) => a.id);
+        }
+      }
+
+      if (accountIdsToSync.length === 0) {
         setSyncNotice({
           type: "error",
-          text:
-            data.error ||
-            (Array.isArray(data.errors) && data.errors.length > 0
-              ? data.errors.join(" | ")
-              : "Đồng bộ Facebook thất bại."),
+          text: "Chưa có tài khoản Facebook nào được kết nối để đồng bộ.",
         });
-      } else {
-        await fetchCampaigns();
+        return;
+      }
+
+      // 2. Chia lô 5 tài khoản/lượt, chạy song song 2 lượt cùng lúc (tổng 10 TK song song -> chống timeout Vercel)
+      const BATCH_SIZE = 5;
+      const batches: string[][] = [];
+      for (let i = 0; i < accountIdsToSync.length; i += BATCH_SIZE) {
+        batches.push(accountIdsToSync.slice(i, i + BATCH_SIZE));
+      }
+
+      let doneAccounts = 0;
+      let totalCampaigns = 0;
+      const allErrors: string[] = [];
+
+      setSyncProgress({
+        doneAccounts: 0,
+        totalAccounts: accountIdsToSync.length,
+        totalCampaigns: 0,
+      });
+
+      const CONCURRENCY = 2;
+      let batchIndex = 0;
+
+      const worker = async () => {
+        while (batchIndex < batches.length) {
+          const currentBatch = batches[batchIndex++];
+          try {
+            const res = await fetch("/api/facebook/sync-all", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                adAccountIds: currentBatch,
+                datePreset: datePreset === "custom" ? "today" : datePreset,
+                ...(datePreset === "custom"
+                  ? { since: customSince, until: customUntil }
+                  : {}),
+              }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+              totalCampaigns += data.totalCampaigns || 0;
+              if (Array.isArray(data.errors) && data.errors.length > 0) {
+                allErrors.push(...data.errors);
+              }
+            } else {
+              allErrors.push(data.error || "Lỗi đồng bộ 1 lô tài khoản");
+            }
+          } catch {
+            allErrors.push("Lỗi kết nối mạng ở 1 lô tài khoản");
+          }
+
+          doneAccounts += currentBatch.length;
+          setSyncProgress({
+            doneAccounts: Math.min(doneAccounts, accountIdsToSync.length),
+            totalAccounts: accountIdsToSync.length,
+            totalCampaigns,
+          });
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, batches.length) }, () => worker())
+      );
+
+      await fetchCampaigns();
+
+      const rangeText =
+        datePreset === "custom"
+          ? `${customSince} → ${customUntil}`
+          : DATE_PRESET_LABELS[datePreset] || datePreset;
+
+      if (allErrors.length > 0 && totalCampaigns === 0) {
+        setSyncNotice({
+          type: "error",
+          text: `Đồng bộ thất bại: ${allErrors.slice(0, 2).join(" | ")}`,
+        });
+      } else if (allErrors.length > 0) {
         setSyncNotice({
           type: "success",
-          text: `Đã đồng bộ ${data.totalCampaigns} chiến dịch thật từ Facebook (${DATE_PRESET_LABELS[presetToUse] || presetToUse})!`,
+          text: `Đã đồng bộ ${accountIdsToSync.length} TK (${totalCampaigns} chiến dịch, ${rangeText}). Lưu ý: ${allErrors.length} TK báo lỗi (${allErrors[0]}).`,
+        });
+      } else {
+        setSyncNotice({
+          type: "success",
+          text: `Đồng bộ siêu tốc hoàn tất ${accountIdsToSync.length} tài khoản (${totalCampaigns} chiến dịch, khung ${rangeText})!`,
         });
       }
     } catch {
@@ -473,6 +576,53 @@ export default function ReportsClient() {
             Đang hiển thị {filteredCampaigns.length} / {campaigns.length} chiến dịch
           </span>
         </div>
+
+        {datePreset === "custom" && (
+          <div className="flex items-center gap-2 flex-wrap pt-1 text-xs">
+            <span className="text-slate-400">Từ ngày:</span>
+            <input
+              type="date"
+              value={customSince}
+              onChange={(e) => setCustomSince(e.target.value)}
+              className="px-2.5 py-1.5 bg-[#0f172a]/80 border border-slate-700 rounded-lg text-xs text-slate-200 focus:outline-none focus:border-blue-500"
+            />
+            <span className="text-slate-400">Đến ngày:</span>
+            <input
+              type="date"
+              value={customUntil}
+              onChange={(e) => setCustomUntil(e.target.value)}
+              className="px-2.5 py-1.5 bg-[#0f172a]/80 border border-slate-700 rounded-lg text-xs text-slate-200 focus:outline-none focus:border-blue-500"
+            />
+            <span className="text-[11px] text-slate-500">
+              (Bấm nút <strong>Đồng bộ FB</strong> để kéo đúng khoảng ngày này)
+            </span>
+          </div>
+        )}
+
+        {syncing && syncProgress && (
+          <div className="p-3 bg-blue-950/40 border border-blue-900/60 rounded-xl space-y-2">
+            <div className="flex items-center justify-between text-xs text-blue-300 font-semibold">
+              <span className="flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Đang đồng bộ song song {syncProgress.doneAccounts} / {syncProgress.totalAccounts}{" "}
+                tài khoản ({syncProgress.totalCampaigns} chiến dịch)...
+              </span>
+              <span className="tabular-nums">
+                {Math.round((syncProgress.doneAccounts / Math.max(syncProgress.totalAccounts, 1)) * 100)}%
+              </span>
+            </div>
+            <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-500 transition-all duration-300 rounded-full"
+                style={{
+                  width: `${Math.round(
+                    (syncProgress.doneAccounts / Math.max(syncProgress.totalAccounts, 1)) * 100
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
 
         {syncNotice && (
           <div

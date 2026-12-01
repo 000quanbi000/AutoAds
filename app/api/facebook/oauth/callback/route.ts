@@ -6,7 +6,6 @@ import {
   FB_GRAPH_VERSION,
   exchangeForLongLivedToken,
   verifyAndDiscoverFacebookAdAccounts,
-  syncFacebookCampaignsDetailed,
 } from "@/lib/facebook-api";
 
 export async function GET(request: NextRequest) {
@@ -61,7 +60,7 @@ export async function GET(request: NextRequest) {
     // Đổi sang Long-lived Token (~60 ngày)
     const { accessToken: longLivedToken } = await exchangeForLongLivedToken(tokenData.access_token);
 
-    // Quét danh sách Ad Accounts
+    // Quét toàn bộ danh sách Ad Accounts (hỗ trợ phân trang > 50/100 TK)
     const discovered = await verifyAndDiscoverFacebookAdAccounts(longLivedToken);
     if (!discovered.ok) {
       return NextResponse.redirect(
@@ -70,25 +69,33 @@ export async function GET(request: NextRequest) {
     }
 
     const encrypted = encryptToken(longLivedToken);
-    let totalCampaigns = 0;
 
-    for (const acc of discovered.accounts) {
-      const existing = await db.adAccount.findFirst({
-        where: { fbAccountId: acc.fbAccountId, ownerId: session.user.id },
-      });
+    // Lưu nhanh danh sách tài khoản BM vào DB theo lô song song (KHÔNG đồng bộ chiến dịch trong callback để tránh timeout!)
+    const existingAccounts = await db.adAccount.findMany({
+      where: { ownerId: session.user.id, fbAccountId: { not: null } },
+      select: { id: true, fbAccountId: true },
+    });
+    const existingByFbId = new Map(existingAccounts.map((a) => [a.fbAccountId, a.id]));
 
-      const saved = existing
-        ? await db.adAccount.update({
-            where: { id: existing.id },
-            data: {
-              name: acc.name,
-              status: acc.status,
-              balance: acc.balance,
-              currency: acc.currency,
-              accessToken: encrypted,
-            },
-          })
-        : await db.adAccount.create({
+    const BATCH_SIZE = 15;
+    for (let i = 0; i < discovered.accounts.length; i += BATCH_SIZE) {
+      const chunk = discovered.accounts.slice(i, i + BATCH_SIZE);
+      await Promise.all(
+        chunk.map((acc) => {
+          const existingId = existingByFbId.get(acc.fbAccountId);
+          if (existingId) {
+            return db.adAccount.update({
+              where: { id: existingId },
+              data: {
+                name: acc.name,
+                status: acc.status,
+                balance: acc.balance,
+                currency: acc.currency,
+                accessToken: encrypted,
+              },
+            });
+          }
+          return db.adAccount.create({
             data: {
               ownerId: session.user.id,
               fbAccountId: acc.fbAccountId,
@@ -99,11 +106,8 @@ export async function GET(request: NextRequest) {
               accessToken: encrypted,
             },
           });
-
-      if (saved.status === "ACTIVE") {
-        const syncRes = await syncFacebookCampaignsDetailed(saved.id);
-        totalCampaigns += syncRes.syncedCount;
-      }
+        })
+      );
     }
 
     await db.systemLog.create({
@@ -112,15 +116,12 @@ export async function GET(request: NextRequest) {
         action: "Kết nối Facebook OAuth",
         target: discovered.user?.name || "Facebook User",
         status: "SUCCESS",
-        message: `Kết nối OAuth thành công ${discovered.accounts.length} tài khoản BM và đồng bộ ${totalCampaigns} chiến dịch.`,
+        message: `Kết nối OAuth thành công ${discovered.accounts.length} tài khoản BM (Token 60 ngày).`,
       },
     });
 
     const response = NextResponse.redirect(
-      new URL(
-        `/settings?fb_connected=${discovered.accounts.length}&fb_campaigns=${totalCampaigns}`,
-        origin
-      )
+      new URL(`/settings?fb_connected=${discovered.accounts.length}&need_sync=1`, origin)
     );
     response.cookies.delete("fb_oauth_state");
     return response;

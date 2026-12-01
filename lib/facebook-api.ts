@@ -43,8 +43,7 @@ export interface DiscoveredFbAdAccount {
 }
 
 /**
- * Xác thực Access Token và tự động quét toàn bộ tài khoản quảng cáo Facebook (act_xxx)
- * mà tài khoản / System User này có quyền truy cập.
+ * Xác thực Access Token và tự động quét TOÀN BỘ tài khoản quảng cáo Facebook (hỗ trợ phân trang > 50/100 TK)
  */
 export async function verifyAndDiscoverFacebookAdAccounts(plainAccessToken: string): Promise<{
   ok: boolean;
@@ -70,23 +69,6 @@ export async function verifyAndDiscoverFacebookAdAccounts(plainAccessToken: stri
       };
     }
 
-    const accRes = await fetch(
-      `https://graph.facebook.com/${FB_GRAPH_VERSION}/me/adaccounts?fields=id,account_id,name,account_status,currency,balance,amount_spent&limit=50&access_token=${encodeURIComponent(
-        token
-      )}`
-    );
-    const accData = await accRes.json();
-    if (!accRes.ok || accData.error) {
-      return {
-        ok: false,
-        user: { id: meData.id, name: meData.name },
-        accounts: [],
-        error:
-          accData?.error?.message ||
-          "Token thiếu quyền ads_read / ads_management để đọc danh sách tài khoản quảng cáo.",
-      };
-    }
-
     const rawAccounts: Array<{
       id: string;
       account_id?: string;
@@ -95,7 +77,38 @@ export async function verifyAndDiscoverFacebookAdAccounts(plainAccessToken: stri
       currency?: string;
       balance?: string;
       amount_spent?: string;
-    }> = Array.isArray(accData.data) ? accData.data : [];
+    }> = [];
+
+    let nextUrl: string | null =
+      `https://graph.facebook.com/${FB_GRAPH_VERSION}/me/adaccounts` +
+      `?fields=id,account_id,name,account_status,currency,balance,amount_spent&limit=100` +
+      `&access_token=${encodeURIComponent(token)}`;
+
+    let pageGuard = 0;
+    while (nextUrl && pageGuard < 10) {
+      pageGuard++;
+      const accRes: Response = await fetch(nextUrl);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const accData: any = await accRes.json();
+      if (!accRes.ok || accData.error) {
+        if (rawAccounts.length === 0) {
+          return {
+            ok: false,
+            user: { id: meData.id, name: meData.name },
+            accounts: [],
+            error:
+              accData?.error?.message ||
+              "Token thiếu quyền ads_read / ads_management để đọc danh sách tài khoản quảng cáo.",
+          };
+        }
+        break;
+      }
+
+      if (Array.isArray(accData.data)) {
+        rawAccounts.push(...accData.data);
+      }
+      nextUrl = accData?.paging?.next || null;
+    }
 
     const accounts: DiscoveredFbAdAccount[] = rawAccounts.map((acc) => {
       const currency = (acc.currency || "VND").toUpperCase();
@@ -177,19 +190,50 @@ const ALLOWED_DATE_PRESETS = new Set<FbDatePreset>([
   "maximum",
 ]);
 
+export interface FbSyncOptions {
+  datePreset?: FbDatePreset;
+  since?: string; // YYYY-MM-DD
+  until?: string; // YYYY-MM-DD
+}
+
+interface RawInsightRow {
+  campaign_id: string;
+  campaign_name?: string;
+  spend?: string;
+  impressions?: string;
+  clicks?: string;
+  actions?: Array<{ action_type?: string; value?: string }>;
+  action_values?: Array<{ action_type?: string; value?: string }>;
+}
+
 /**
- * Đồng bộ toàn bộ chiến dịch quảng cáo của một AdAccount từ Facebook Marketing API (trả về chi tiết lỗi)
+ * Đồng bộ chiến dịch chuẩn 100% Trình quản lý quảng cáo bằng endpoint `/insights?level=campaign`
+ * (có phân trang paging.next, reset số cũ trước khi ghi, và ghi DB theo lô transaction).
  */
 export async function syncFacebookCampaignsDetailed(
   adAccountId: string,
-  datePreset: FbDatePreset = "today"
+  datePresetOrOptions: FbDatePreset | FbSyncOptions = "today"
 ): Promise<{
   ok: boolean;
   syncedCount: number;
+  totalSpend?: number;
   error?: string;
 }> {
   try {
-    const safePreset: FbDatePreset = ALLOWED_DATE_PRESETS.has(datePreset) ? datePreset : "today";
+    const opts: FbSyncOptions =
+      typeof datePresetOrOptions === "string"
+        ? { datePreset: datePresetOrOptions }
+        : datePresetOrOptions || {};
+
+    const safePreset: FbDatePreset =
+      opts.datePreset && ALLOWED_DATE_PRESETS.has(opts.datePreset) ? opts.datePreset : "today";
+    const hasCustomRange = Boolean(
+      opts.since &&
+        opts.until &&
+        /^\d{4}-\d{2}-\d{2}$/.test(opts.since) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(opts.until)
+    );
+
     const account = await db.adAccount.findUnique({
       where: { id: adAccountId },
     });
@@ -207,7 +251,7 @@ export async function syncFacebookCampaignsDetailed(
       return {
         ok: false,
         syncedCount: 0,
-        error: "Không thể giải mã Access Token. Hãy nhập lại Token mới.",
+        error: "Không thể giải mã Access Token. Hãy kết nối lại Facebook.",
       };
     }
 
@@ -216,54 +260,119 @@ export async function syncFacebookCampaignsDetailed(
       : `act_${account.fbAccountId}`;
     const currency = account.currency || "VND";
 
-    const fields = `name,status,daily_budget,insights.date_preset(${safePreset}){spend,clicks,impressions,actions,action_values}`;
-    const url = `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/campaigns?fields=${encodeURIComponent(
-      fields
-    )}&limit=100&access_token=${encodeURIComponent(accessToken)}`;
+    // 1. Tạo URL cho `/insights?level=campaign` (chỉ trả về các chiến dịch có phát sinh dữ liệu trong kỳ -> siêu nhanh & khớp 100% tổng chi tiêu)
+    const timeQuery = hasCustomRange
+      ? `time_range=${encodeURIComponent(JSON.stringify({ since: opts.since, until: opts.until }))}`
+      : `date_preset=${encodeURIComponent(safePreset)}`;
 
-    const res = await fetch(url);
-    const data = await res.json();
-    if (!res.ok || data.error) {
+    const insightsFields =
+      "campaign_id,campaign_name,spend,impressions,clicks,actions,action_values";
+    const firstInsightsUrl =
+      `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
+      `?level=campaign&${timeQuery}&fields=${encodeURIComponent(insightsFields)}&limit=500` +
+      `&access_token=${encodeURIComponent(accessToken)}`;
+
+    // 2. Gọi song song danh sách chiến dịch đang ACTIVE để lấy trạng thái & daily_budget mới nhất
+    const activeCampsUrl =
+      `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/campaigns` +
+      `?fields=id,name,status,daily_budget&effective_status=${encodeURIComponent(
+        JSON.stringify(["ACTIVE"])
+      )}&limit=500&access_token=${encodeURIComponent(accessToken)}`;
+
+    const [firstInsightsRes, activeCampsRes] = await Promise.all([
+      fetch(firstInsightsUrl),
+      fetch(activeCampsUrl),
+    ]);
+
+    const firstInsightsData = await firstInsightsRes.json();
+    if (!firstInsightsRes.ok || firstInsightsData.error) {
       return {
         ok: false,
         syncedCount: 0,
-        error: data?.error?.message || `Lỗi Facebook API (HTTP ${res.status})`,
+        error:
+          firstInsightsData?.error?.message ||
+          `Lỗi Facebook Insights API (HTTP ${firstInsightsRes.status})`,
       };
     }
 
-    if (!data.data || !Array.isArray(data.data)) {
-      return { ok: true, syncedCount: 0 };
+    // Gom tất cả các trang insights (nếu tài khoản có > 500 chiến dịch phát sinh chi tiêu)
+    const allInsightRows: RawInsightRow[] = Array.isArray(firstInsightsData.data)
+      ? [...firstInsightsData.data]
+      : [];
+
+    let nextInsightsUrl: string | null = firstInsightsData?.paging?.next || null;
+    let pageGuard = 0;
+    while (nextInsightsUrl && pageGuard < 10) {
+      pageGuard++;
+      const pageRes: Response = await fetch(nextInsightsUrl);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const pageData: any = await pageRes.json();
+      if (!pageRes.ok || pageData.error) break;
+      if (Array.isArray(pageData.data)) {
+        allInsightRows.push(...pageData.data);
+      }
+      nextInsightsUrl = pageData?.paging?.next || null;
     }
 
+    // Map các chiến dịch đang ACTIVE (để biết trạng thái & ngân sách)
+    const activeMap = new Map<string, { name: string; budget: number }>();
+    if (activeCampsRes.ok) {
+      const activeData = await activeCampsRes.json();
+      if (Array.isArray(activeData.data)) {
+        for (const c of activeData.data) {
+          activeMap.set(c.id, {
+            name: c.name,
+            budget: fromFbBudget(c.daily_budget, currency),
+          });
+        }
+      }
+    }
+
+    // Gộp dữ liệu: ưu tiên mọi chiến dịch có trong Insights + thêm các chiến dịch đang ACTIVE (dù chưa kịp tiêu tiền)
     const fallbackOrderValue = Number(process.env.DEFAULT_ORDER_VALUE_VND || 120000);
-    let syncedCount = 0;
+    const mergedMap = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        status: "ACTIVE" | "PAUSED";
+        budget: number;
+        spend: number;
+        impressions: number;
+        clicks: number;
+        messagingConversations: number;
+        conversions: number;
+        revenue: number;
+        cpa: number;
+        roas: number;
+      }
+    >();
 
-    for (const fbCamp of data.data) {
-      const insights = fbCamp.insights?.data?.[0] || {};
-      const spend = parseFloat(insights.spend || "0");
-      const clicks = parseInt(insights.clicks || "0", 10);
-      const impressions = parseInt(insights.impressions || "0", 10);
+    let totalAccountSpend = 0;
 
-      const actions: Array<{ action_type?: string; value?: string }> = insights.actions || [];
+    for (const row of allInsightRows) {
+      if (!row.campaign_id) continue;
+      const spend = parseFloat(row.spend || "0") || 0;
+      const clicks = parseInt(row.clicks || "0", 10) || 0;
+      const impressions = parseInt(row.impressions || "0", 10) || 0;
+      totalAccountSpend += spend;
 
-      // Lượt bắt đầu trò chuyện qua tin nhắn (Messaging Conversations Started)
+      const actions = row.actions || [];
       const messagingAction =
         actions.find((a) => a.action_type === "onsite_conversion.messaging_conversation_started_7d") ||
         actions.find((a) => a.action_type === "messaging_conversation_started_7d");
       const messagingConversations = messagingAction
-        ? parseInt(messagingAction.value || "0", 10)
+        ? parseInt(messagingAction.value || "0", 10) || 0
         : 0;
 
-      // Lượt mua (Purchases) theo thứ tự ưu tiên chuẩn Trình quản lý quảng cáo Facebook
       const purchaseAction =
         actions.find((a) => a.action_type === "omni_purchase") ||
         actions.find((a) => a.action_type === "purchase") ||
         actions.find((a) => a.action_type === "offsite_conversion.fb_pixel_purchase") ||
         actions.find((a) => a.action_type === "onsite_conversion.purchase");
-      const conversions = purchaseAction ? parseInt(purchaseAction.value || "0", 10) : 0;
+      const conversions = purchaseAction ? parseInt(purchaseAction.value || "0", 10) || 0 : 0;
 
-      const actionValues: Array<{ action_type?: string; value?: string }> =
-        insights.action_values || [];
+      const actionValues = row.action_values || [];
       const purchaseValueEntry =
         actionValues.find((a) => a.action_type === "omni_purchase") ||
         actionValues.find((a) => a.action_type === "purchase") ||
@@ -276,45 +385,109 @@ export async function syncFacebookCampaignsDetailed(
       const cpa = conversions > 0 ? Math.round(spend / conversions) : 0;
       const roas = spend > 0 ? parseFloat((revenue / spend).toFixed(2)) : 0;
 
-      const fbStatus = fbCamp.status === "ACTIVE" ? "ACTIVE" : "PAUSED";
-      const fbBudget = fromFbBudget(fbCamp.daily_budget, currency);
-
-      await db.campaign.upsert({
-        where: { id: fbCamp.id },
-        update: {
-          name: fbCamp.name,
-          status: fbStatus,
-          budget: fbBudget > 0 ? fbBudget : undefined,
-          spend,
-          impressions,
-          clicks,
-          messagingConversations,
-          conversions,
-          revenue,
-          cpa,
-          roas,
-        },
-        create: {
-          id: fbCamp.id,
-          adAccountId: account.id,
-          name: fbCamp.name,
-          status: fbStatus,
-          budgetType: "CBO",
-          budget: fbBudget,
-          spend,
-          impressions,
-          clicks,
-          messagingConversations,
-          conversions,
-          revenue,
-          cpa,
-          roas,
-        },
+      const activeMeta = activeMap.get(row.campaign_id);
+      mergedMap.set(row.campaign_id, {
+        id: row.campaign_id,
+        name: row.campaign_name || activeMeta?.name || `Campaign ${row.campaign_id}`,
+        status: activeMeta ? "ACTIVE" : "PAUSED",
+        budget: activeMeta?.budget || 0,
+        spend,
+        impressions,
+        clicks,
+        messagingConversations,
+        conversions,
+        revenue,
+        cpa,
+        roas,
       });
-      syncedCount++;
     }
 
-    return { ok: true, syncedCount };
+    // Thêm các chiến dịch đang ACTIVE nhưng chưa phát sinh spend trong khung ngày
+    for (const [campId, meta] of activeMap.entries()) {
+      if (!mergedMap.has(campId)) {
+        mergedMap.set(campId, {
+          id: campId,
+          name: meta.name,
+          status: "ACTIVE",
+          budget: meta.budget,
+          spend: 0,
+          impressions: 0,
+          clicks: 0,
+          messagingConversations: 0,
+          conversions: 0,
+          revenue: 0,
+          cpa: 0,
+          roas: 0,
+        });
+      }
+    }
+
+    const items = Array.from(mergedMap.values());
+
+    // 3. Reset sạch số liệu cũ của tài khoản BM này trước khi ghi số mới -> không bao giờ bị cộng dồn số dư khung ngày cũ!
+    await db.campaign.updateMany({
+      where: { adAccountId: account.id },
+      data: {
+        status: "PAUSED",
+        spend: 0,
+        impressions: 0,
+        clicks: 0,
+        messagingConversations: 0,
+        conversions: 0,
+        revenue: 0,
+        cpa: 0,
+        roas: 0,
+      },
+    });
+
+    // 4. Ghi DB theo lô nhỏ trong transaction (50 camp/lô) để siêu nhanh trên NeonDB
+    const CHUNK_SIZE = 50;
+    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+      const chunk = items.slice(i, i + CHUNK_SIZE);
+      await db.$transaction(
+        chunk.map((item) =>
+          db.campaign.upsert({
+            where: { id: item.id },
+            update: {
+              adAccountId: account.id,
+              name: item.name,
+              status: item.status,
+              budget: item.budget > 0 ? item.budget : undefined,
+              spend: item.spend,
+              impressions: item.impressions,
+              clicks: item.clicks,
+              messagingConversations: item.messagingConversations,
+              conversions: item.conversions,
+              revenue: item.revenue,
+              cpa: item.cpa,
+              roas: item.roas,
+            },
+            create: {
+              id: item.id,
+              adAccountId: account.id,
+              name: item.name,
+              status: item.status,
+              budgetType: "CBO",
+              budget: item.budget,
+              spend: item.spend,
+              impressions: item.impressions,
+              clicks: item.clicks,
+              messagingConversations: item.messagingConversations,
+              conversions: item.conversions,
+              revenue: item.revenue,
+              cpa: item.cpa,
+              roas: item.roas,
+            },
+          })
+        )
+      );
+    }
+
+    return {
+      ok: true,
+      syncedCount: items.length,
+      totalSpend: Math.round(totalAccountSpend),
+    };
   } catch (error) {
     console.error("[FB Sync] Lỗi đồng bộ chiến dịch Facebook:", error);
     return {

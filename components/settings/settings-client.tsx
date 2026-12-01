@@ -67,6 +67,12 @@ export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsCli
   const [discovering, setDiscovering] = useState(false);
   const [importing, setImporting] = useState(false);
   const [syncingAccountId, setSyncingAccountId] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncAllProgress, setSyncAllProgress] = useState<{
+    done: number;
+    total: number;
+    campaigns: number;
+  } | null>(null);
   const [fbUser, setFbUser] = useState<{ id: string; name: string } | null>(null);
   const [discoveredAccounts, setDiscoveredAccounts] = useState<DiscoveredAccount[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -78,9 +84,12 @@ export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsCli
     const fbError = searchParams.get("fb_error");
 
     if (connected) {
+      const needSync = searchParams.get("need_sync");
       setFbNotice({
         type: "success",
-        text: `Kết nối Facebook OAuth thành công ${connected} tài khoản quảng cáo và đồng bộ ${campaigns || 0} chiến dịch thật!`,
+        text: needSync
+          ? `Kết nối Facebook OAuth thành công ${connected} tài khoản quảng cáo! Bấm nút "Đồng bộ nhanh tất cả BM" bên dưới để kéo số liệu chiến dịch.`
+          : `Kết nối Facebook OAuth thành công ${connected} tài khoản quảng cáo và đồng bộ ${campaigns || 0} chiến dịch thật!`,
       });
     } else if (fbError) {
       const readableError =
@@ -221,6 +230,59 @@ export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsCli
     } finally {
       setSyncingAccountId(null);
     }
+  }
+
+  async function handleSyncAllChunked() {
+    const activeRealAccounts = realApiAccounts.filter((a) => a.status === "ACTIVE");
+    const targetAccounts = activeRealAccounts.length > 0 ? activeRealAccounts : realApiAccounts;
+    if (targetAccounts.length === 0) return;
+
+    setSyncingAll(true);
+    setFbNotice(null);
+    setSyncAllProgress({ done: 0, total: targetAccounts.length, campaigns: 0 });
+
+    const BATCH_SIZE = 5;
+    const batches: string[][] = [];
+    for (let i = 0; i < targetAccounts.length; i += BATCH_SIZE) {
+      batches.push(targetAccounts.slice(i, i + BATCH_SIZE).map((a) => a.id));
+    }
+
+    let done = 0;
+    let totalCampaigns = 0;
+    let idx = 0;
+
+    const worker = async () => {
+      while (idx < batches.length) {
+        const batch = batches[idx++];
+        try {
+          const res = await fetch("/api/facebook/sync-all", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ adAccountIds: batch, datePreset: "today" }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            totalCampaigns += data.totalCampaigns || 0;
+          }
+        } catch {
+          // continue next batch
+        }
+        done += batch.length;
+        setSyncAllProgress({
+          done: Math.min(done, targetAccounts.length),
+          total: targetAccounts.length,
+          campaigns: totalCampaigns,
+        });
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(2, batches.length) }, () => worker()));
+    setSyncingAll(false);
+    setFbNotice({
+      type: "success",
+      text: `Đã đồng bộ xong ${targetAccounts.length} tài khoản BM (${totalCampaigns} chiến dịch hôm nay)! Bạn có thể sang trang Báo cáo để đối chiếu ngay.`,
+    });
+    router.refresh();
   }
 
   async function handleSeed() {
@@ -432,11 +494,51 @@ export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsCli
 
         {/* Danh sách tài khoản BM đã kết nối API thật */}
         {realApiAccounts.length > 0 && (
-          <div className="pt-3 border-t border-slate-800 space-y-2.5">
-            <p className="text-xs font-semibold text-slate-300">
-              Tài khoản BM đã kết nối Facebook API ({realApiAccounts.length}):
-            </p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="pt-3 border-t border-slate-800 space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <p className="text-xs font-semibold text-slate-300">
+                Tài khoản BM đã kết nối Facebook API ({realApiAccounts.length}):
+              </p>
+              <button
+                type="button"
+                onClick={handleSyncAllChunked}
+                disabled={syncingAll}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                {syncingAll ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                Đồng bộ nhanh tất cả BM
+              </button>
+            </div>
+
+            {syncingAll && syncAllProgress && (
+              <div className="p-3 bg-blue-950/40 border border-blue-900/60 rounded-xl space-y-1.5">
+                <div className="flex justify-between text-[11px] text-blue-300 font-semibold">
+                  <span>
+                    Đang đồng bộ {syncAllProgress.done} / {syncAllProgress.total} tài khoản (
+                    {syncAllProgress.campaigns} chiến dịch)...
+                  </span>
+                  <span>
+                    {Math.round((syncAllProgress.done / Math.max(syncAllProgress.total, 1)) * 100)}%
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-500 transition-all duration-300"
+                    style={{
+                      width: `${Math.round(
+                        (syncAllProgress.done / Math.max(syncAllProgress.total, 1)) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
               {realApiAccounts.map((acc) => (
                 <div
                   key={acc.id}
