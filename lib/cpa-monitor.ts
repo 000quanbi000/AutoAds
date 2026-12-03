@@ -220,6 +220,7 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
   }
 
   const violations: CpaViolationItem[] = [];
+  const violationsByOwner = new Map<string, CpaViolationItem[]>();
   const alertsToCreate: Array<{
     ownerId: string | null;
     type: "DANGER" | "WARNING";
@@ -233,10 +234,16 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
     if (!item.accessToken || confirmedActiveIds.has(item.violation.campaignId)) {
       violations.push(item.violation);
       alertsToCreate.push(item.alert);
+
+      if (item.alert.ownerId) {
+        const list = violationsByOwner.get(item.alert.ownerId) || [];
+        list.push(item.violation);
+        violationsByOwner.set(item.alert.ownerId, list);
+      }
     }
   }
 
-  // 4. Lưu cảnh báo + Nhật ký + Gửi Email về Gmail
+  // 4. Lưu cảnh báo + Gửi Email TÁCH RIÊNG theo từng nhân sự phụ trách + bản tổng hợp cho Admin
   let emailResult: { sent: boolean; to?: string; reason?: string } = {
     sent: false,
     reason: "no_violations",
@@ -244,10 +251,85 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
 
   if (alertsToCreate.length > 0) {
     await db.systemAlert.createMany({ data: alertsToCreate });
-    emailResult = await sendCpaMonitorEmail(violations, {
-      highCpaVnd,
-      noPurchaseSpendVnd,
+
+    const allDbRecipients = await db.alertRecipient.findMany({
+      where: { enabled: true },
+      include: {
+        owner: { select: { id: true, role: true } },
+      },
     });
+
+    const sentToList: string[] = [];
+    const errorReasons: string[] = [];
+
+    if (options.ownerId) {
+      // Trường hợp 1 nhân sự bấm test tay -> chỉ gửi tới các email do chính nhân sự đó cấu hình
+      const staffEmails = allDbRecipients
+        .filter((r) => r.ownerId === options.ownerId)
+        .map((r) => r.email.trim().toLowerCase());
+
+      if (staffEmails.length > 0) {
+        const res = await sendCpaMonitorEmail(
+          violations,
+          { highCpaVnd, noPurchaseSpendVnd },
+          staffEmails
+        );
+        if (res.sent && res.to) sentToList.push(res.to);
+        else if (res.reason) errorReasons.push(res.reason);
+      } else {
+        errorReasons.push("Nhân sự chưa thêm email nhận thông báo trong trang Cài đặt.");
+      }
+    } else {
+      // Trường hợp Cron tự động 30p hoặc Admin bấm quét tổng:
+      // (A) Gửi bản tổng hợp toàn công ty cho Admin (email mặc định + email do các tài khoản ADMIN thêm)
+      const adminEmails = new Set<string>();
+      const envEmails =
+        process.env.ALERT_EMAIL_TO ||
+        process.env.ALLOWED_ADMIN_EMAIL ||
+        "kyquan1506@gmail.com";
+      for (const raw of envEmails.split(",")) {
+        const clean = raw.trim().toLowerCase();
+        if (clean) adminEmails.add(clean);
+      }
+      for (const r of allDbRecipients) {
+        if (!r.ownerId || r.owner?.role === "ADMIN") {
+          adminEmails.add(r.email.trim().toLowerCase());
+        }
+      }
+
+      if (adminEmails.size > 0) {
+        const adminRes = await sendCpaMonitorEmail(
+          violations,
+          { highCpaVnd, noPurchaseSpendVnd },
+          Array.from(adminEmails)
+        );
+        if (adminRes.sent && adminRes.to) sentToList.push(adminRes.to);
+        else if (adminRes.reason) errorReasons.push(adminRes.reason);
+      }
+
+      // (B) Gửi RIÊNG cho từng nhân sự (USER) — CHỈ gồm các chiến dịch thuộc BM do nhân sự đó phụ trách
+      for (const [staffOwnerId, staffViolations] of violationsByOwner.entries()) {
+        const staffEmails = allDbRecipients
+          .filter((r) => r.ownerId === staffOwnerId && r.owner?.role !== "ADMIN")
+          .map((r) => r.email.trim().toLowerCase())
+          .filter((e) => !adminEmails.has(e));
+
+        if (staffEmails.length > 0 && staffViolations.length > 0) {
+          const staffRes = await sendCpaMonitorEmail(
+            staffViolations,
+            { highCpaVnd, noPurchaseSpendVnd },
+            staffEmails
+          );
+          if (staffRes.sent && staffRes.to) sentToList.push(staffRes.to);
+          else if (staffRes.reason) errorReasons.push(staffRes.reason);
+        }
+      }
+    }
+
+    emailResult =
+      sentToList.length > 0
+        ? { sent: true, to: Array.from(new Set(sentToList)).join(", ") }
+        : { sent: false, reason: errorReasons[0] || "Không có người nhận phù hợp." };
   }
 
   await db.systemLog.create({

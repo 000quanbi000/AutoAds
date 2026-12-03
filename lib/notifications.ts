@@ -177,11 +177,15 @@ export async function notifyCriticalAlerts(alerts: AlertPayload[]) {
  */
 export async function sendCpaMonitorEmail(
   violations: CpaViolationItem[],
-  thresholds: { highCpaVnd: number; noPurchaseSpendVnd: number }
+  thresholds: { highCpaVnd: number; noPurchaseSpendVnd: number },
+  customRecipients?: string[]
 ): Promise<{ sent: boolean; to?: string; via?: "gmail" | "resend"; reason?: string }> {
   if (violations.length === 0) return { sent: false, reason: "no_violations" };
 
-  const recipients = await getAlertRecipientEmails();
+  const recipients =
+    customRecipients && customRecipients.length > 0
+      ? Array.from(new Set(customRecipients.map((e) => e.trim().toLowerCase()).filter(Boolean)))
+      : await getAlertRecipientEmails();
 
   const rowsHtml = violations
     .map((v) => {

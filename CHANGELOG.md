@@ -63,6 +63,7 @@
 - Thêm bảng `AlertRecipient` ([schema.prisma](prisma/schema.prisma)) và API `/api/alert-recipients` cho phép thêm, bật/tắt, xóa nhiều địa chỉ email nhận thông báo ngay trên trang **Cài đặt**.
 - Tích hợp gửi email trực tiếp qua **Gmail SMTP (`nodemailer`)** khi có biến `GMAIL_APP_PASSWORD` (gửi đồng thời tới mọi email nhân sự mà không cần xác minh tên miền riêng; giữ Resend làm fallback) và chuẩn hóa tiêu đề email chuyên nghiệp.
 - Bổ sung xác minh trạng thái hoạt động thực tế (`effective_status === "ACTIVE"`) trực tiếp trên Facebook trước khi gửi cảnh báo CPA / chi tiêu cao — tự động bỏ qua và cập nhật `PAUSED` cho mọi chiến dịch đã tắt.
+- Tách luồng gửi email cảnh báo theo từng nhân sự phụ trách (`ownerId`): mỗi nhân sự chỉ nhận thông báo cho các chiến dịch thuộc BM mình quản lý, trong khi Admin nhận bản tổng hợp toàn công ty.
 
 ---
 
