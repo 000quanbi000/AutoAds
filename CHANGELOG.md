@@ -61,6 +61,7 @@
 - Cấu hình lịch chạy tự động **mỗi 30 phút 24/7 miễn phí** qua GitHub Actions ([.github/workflows/cpa-monitor.yml](.github/workflows/cpa-monitor.yml)).
 - Thêm bảng điều khiển ngưỡng & nút **Quét nhanh / Gửi thử Gmail ngay** trong trang **Cài đặt** (`/settings`).
 - Thêm bảng `AlertRecipient` ([schema.prisma](prisma/schema.prisma)) và API `/api/alert-recipients` cho phép thêm, bật/tắt, xóa nhiều địa chỉ email nhận thông báo ngay trên trang **Cài đặt**.
+- Tích hợp gửi email trực tiếp qua **Gmail SMTP (`nodemailer`)** khi có biến `GMAIL_APP_PASSWORD` (gửi đồng thời tới mọi email nhân sự mà không cần xác minh tên miền riêng; giữ Resend làm fallback) và chuẩn hóa tiêu đề email chuyên nghiệp.
 
 ---
 

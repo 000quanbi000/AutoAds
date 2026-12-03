@@ -83,6 +83,7 @@ export default async function SettingsPage() {
           process.env.ALLOWED_ADMIN_EMAIL ||
           "kyquan1506@gmail.com",
         hasResendKey: Boolean(process.env.RESEND_API_KEY),
+        hasGmailSmtp: Boolean(process.env.GMAIL_APP_PASSWORD),
         hasCronSecret: Boolean(process.env.CRON_SECRET),
         isSandboxSender:
           !process.env.ALERT_EMAIL_FROM || process.env.ALERT_EMAIL_FROM.includes("resend.dev"),

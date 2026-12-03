@@ -60,6 +60,7 @@ interface SettingsClientProps {
     noPurchaseSpendVnd: number;
     alertEmailTo: string;
     hasResendKey: boolean;
+    hasGmailSmtp: boolean;
     hasCronSecret: boolean;
     isSandboxSender: boolean;
     initialRecipients: Array<{
@@ -745,11 +746,10 @@ export default function SettingsClient({
             </div>
             <div>
               <h2 className="font-bold text-sm text-white">
-                Giám sát CPA cao &amp; Đốt tiền không ra đơn (Mỗi 30 phút → Gmail)
+                Giám sát CPA cao &amp; Chi tiêu chưa có lượt mua (Mỗi 30 phút → Gmail)
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Tự động quét toàn bộ chiến dịch có chi tiêu hôm nay và gửi email về{" "}
-                <strong className="text-slate-200">{monitorConfig.alertEmailTo}</strong>
+                Tự động quét toàn bộ chiến dịch có chi tiêu hôm nay và gửi email cảnh báo
               </p>
             </div>
           </div>
@@ -758,12 +758,16 @@ export default function SettingsClient({
             <span
               className={cn(
                 "px-2.5 py-1 rounded-full border",
-                monitorConfig.hasResendKey
+                monitorConfig.hasGmailSmtp || monitorConfig.hasResendKey
                   ? "bg-emerald-950/50 border-emerald-800 text-emerald-400"
                   : "bg-amber-950/50 border-amber-800 text-amber-400"
               )}
             >
-              {monitorConfig.hasResendKey ? "Gmail (Resend): Sẵn sàng" : "Chưa có RESEND_API_KEY"}
+              {monitorConfig.hasGmailSmtp
+                ? "Gmail SMTP: Sẵn sàng (gửi mọi email)"
+                : monitorConfig.hasResendKey
+                ? "Resend: Sẵn sàng"
+                : "Chưa cấu hình gửi Email"}
             </span>
           </div>
         </div>
@@ -888,9 +892,9 @@ export default function SettingsClient({
             </div>
           )}
 
-          {monitorConfig.isSandboxSender && recipients.length > 0 && (
+          {!monitorConfig.hasGmailSmtp && monitorConfig.isSandboxSender && recipients.length > 0 && (
             <p className="text-[10px] text-amber-400/90 leading-relaxed">
-              💡 Lưu ý từ Resend: Địa chỉ gửi mặc định <code className="text-amber-300">onboarding@resend.dev</code> chỉ cho phép gửi tới Gmail chủ tài khoản Resend. Để gửi đồng thời tới nhiều Gmail nhân sự khác, bạn xác minh thêm 1 tên miền công ty trên <strong>resend.com/domains</strong> và đặt biến <code className="text-amber-300">ALERT_EMAIL_FROM</code> trên Vercel.
+              💡 Để gửi đồng thời tới mọi Gmail nhân sự khác (không cần mua tên miền), hãy tạo 1 <strong>Mật khẩu ứng dụng Google (App Password)</strong> rồi thêm biến <code className="text-amber-300">GMAIL_APP_PASSWORD</code> vào Vercel Environment Variables và Redeploy.
             </p>
           )}
         </div>

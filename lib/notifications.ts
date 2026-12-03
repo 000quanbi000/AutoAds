@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import nodemailer from "nodemailer";
 import { db } from "@/lib/db";
 
 export async function getAlertRecipientEmails(): Promise<string[]> {
@@ -31,6 +32,94 @@ export async function getAlertRecipientEmails(): Promise<string[]> {
   return Array.from(emailSet);
 }
 
+/**
+ * Gửi email ưu tiên qua Gmail SMTP (gửi được tới mọi địa chỉ email không cần xác minh tên miền),
+ * tự động fallback sang Resend nếu chưa cấu hình GMAIL_APP_PASSWORD.
+ */
+async function dispatchEmail(params: {
+  recipients: string[];
+  subject: string;
+  html: string;
+}): Promise<{ sent: boolean; to: string; via?: "gmail" | "resend"; reason?: string }> {
+  const { recipients, subject, html } = params;
+  const emailTo = recipients.join(", ");
+
+  if (recipients.length === 0) {
+    return { sent: false, to: "", reason: "Không có email người nhận nào." };
+  }
+
+  // ── ƯU TIÊN 1: GMAIL SMTP (Nodemailer + Google App Password) ──
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "").trim();
+  const gmailUser = (
+    process.env.GMAIL_USER ||
+    process.env.ALLOWED_ADMIN_EMAIL ||
+    "kyquan1506@gmail.com"
+  ).trim();
+
+  if (gmailPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        service: "gmail",
+        auth: {
+          user: gmailUser,
+          pass: gmailPass,
+        },
+      });
+
+      await transporter.sendMail({
+        from: `AutoAds Facebook <${gmailUser}>`,
+        to: recipients.join(", "),
+        subject,
+        html,
+      });
+
+      return { sent: true, to: emailTo, via: "gmail" };
+    } catch (error) {
+      console.error("[Notifications] Lỗi gửi Gmail SMTP:", error);
+      return {
+        sent: false,
+        to: emailTo,
+        via: "gmail",
+        reason: error instanceof Error ? error.message : "Lỗi gửi Gmail SMTP",
+      };
+    }
+  }
+
+  // ── ƯU TIÊN 2: RESEND FALLBACK ──
+  const apiKey = process.env.RESEND_API_KEY;
+  const emailFrom = process.env.ALERT_EMAIL_FROM || "AutoAds Facebook <onboarding@resend.dev>";
+
+  if (!apiKey) {
+    return {
+      sent: false,
+      to: emailTo,
+      reason: "Chưa cấu hình GMAIL_APP_PASSWORD hoặc RESEND_API_KEY trên Vercel.",
+    };
+  }
+
+  try {
+    const resend = new Resend(apiKey);
+    const result = await resend.emails.send({
+      from: emailFrom,
+      to: recipients,
+      subject,
+      html,
+    });
+
+    if (result.error) {
+      return { sent: false, to: emailTo, via: "resend", reason: result.error.message };
+    }
+    return { sent: true, to: emailTo, via: "resend" };
+  } catch (error) {
+    return {
+      sent: false,
+      to: emailTo,
+      via: "resend",
+      reason: error instanceof Error ? error.message : "Lỗi gửi email qua Resend",
+    };
+  }
+}
+
 export interface AlertPayload {
   type: string;
   title: string;
@@ -52,82 +141,47 @@ export interface CpaViolationItem {
 }
 
 /**
- * Gửi email cảnh báo khẩn cấp (DANGER) qua Resend nếu đã cấu hình RESEND_API_KEY.
+ * Gửi email cảnh báo khẩn cấp (DANGER)
  */
 export async function notifyCriticalAlerts(alerts: AlertPayload[]) {
   const dangerAlerts = alerts.filter((a) => a.type === "DANGER");
   if (dangerAlerts.length === 0) return { sent: false, reason: "no_danger_alerts" };
 
-  const apiKey = process.env.RESEND_API_KEY;
   const recipients = await getAlertRecipientEmails();
-  const emailTo = recipients.join(", ");
-  const emailFrom = process.env.ALERT_EMAIL_FROM || "AutoAds Facebook <onboarding@resend.dev>";
+  const itemsHtml = dangerAlerts
+    .map(
+      (a) =>
+        `<li style="margin-bottom:10px;"><strong>${a.title}</strong><br/><span style="color:#475569;">${a.message}</span></li>`
+    )
+    .join("");
 
-  if (!apiKey || recipients.length === 0) {
-    return { sent: false, reason: "missing_resend_api_key" };
-  }
-
-  try {
-    const resend = new Resend(apiKey);
-    const itemsHtml = dangerAlerts
-      .map(
-        (a) =>
-          `<li style="margin-bottom:10px;"><strong>${a.title}</strong><br/><span style="color:#475569;">${a.message}</span></li>`
-      )
-      .join("");
-
-    const result = await resend.emails.send({
-      from: emailFrom,
-      to: recipients,
-      subject: `🚨 [AutoAds] ${dangerAlerts.length} cảnh báo khẩn cấp mới`,
-      html: `
-        <div style="font-family:sans-serif;max-width:640px;margin:0 auto;padding:20px;border:1px solid #fecaca;border-radius:12px;">
-          <h2 style="color:#dc2626;margin-top:0;">🚨 Cảnh báo khẩn cấp từ AutoAds Facebook</h2>
-          <p style="color:#334155;font-size:14px;">Hệ thống vừa ghi nhận các sự kiện tự động cần chú ý:</p>
-          <ul style="font-size:14px;line-height:1.5;color:#1e293b;">${itemsHtml}</ul>
-          <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;" />
-          <p style="font-size:12px;color:#64748b;">Thời gian: ${new Date().toLocaleString("vi-VN", {
-            timeZone: "Asia/Ho_Chi_Minh",
-          })}</p>
-        </div>
-      `,
-    });
-
-    if (result.error) {
-      console.error("[Notifications] Resend error:", result.error);
-      return { sent: false, reason: result.error.message };
-    }
-    return { sent: true, to: emailTo };
-  } catch (error) {
-    console.error("[Notifications] Không thể gửi email cảnh báo:", error);
-    return {
-      sent: false,
-      reason: error instanceof Error ? error.message : "send_failed",
-    };
-  }
+  return dispatchEmail({
+    recipients,
+    subject: `🚨 [AutoAds] ${dangerAlerts.length} cảnh báo hiệu suất quảng cáo mới`,
+    html: `
+      <div style="font-family:sans-serif;max-width:640px;margin:0 auto;padding:20px;border:1px solid #fecaca;border-radius:12px;">
+        <h2 style="color:#dc2626;margin-top:0;">🚨 Cảnh báo từ AutoAds Facebook</h2>
+        <p style="color:#334155;font-size:14px;">Hệ thống vừa ghi nhận các sự kiện tự động cần chú ý:</p>
+        <ul style="font-size:14px;line-height:1.5;color:#1e293b;">${itemsHtml}</ul>
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;" />
+        <p style="font-size:12px;color:#64748b;">Thời gian: ${new Date().toLocaleString("vi-VN", {
+          timeZone: "Asia/Ho_Chi_Minh",
+        })}</p>
+      </div>
+    `,
+  });
 }
 
 /**
- * Gửi email tổng hợp cảnh báo CPA cao / Chi tiêu lớn không có lượt mua dạng bảng chi tiết về Gmail.
+ * Gửi email tổng hợp cảnh báo CPA cao / Chi tiêu cao chưa có lượt mua dạng bảng chi tiết.
  */
 export async function sendCpaMonitorEmail(
   violations: CpaViolationItem[],
   thresholds: { highCpaVnd: number; noPurchaseSpendVnd: number }
-): Promise<{ sent: boolean; to?: string; reason?: string }> {
+): Promise<{ sent: boolean; to?: string; via?: "gmail" | "resend"; reason?: string }> {
   if (violations.length === 0) return { sent: false, reason: "no_violations" };
 
-  const apiKey = process.env.RESEND_API_KEY;
   const recipients = await getAlertRecipientEmails();
-  const emailTo = recipients.join(", ");
-  const emailFrom = process.env.ALERT_EMAIL_FROM || "AutoAds Facebook <onboarding@resend.dev>";
-
-  if (!apiKey) {
-    return {
-      sent: false,
-      to: emailTo,
-      reason: "Chưa cấu hình RESEND_API_KEY trên Vercel Environment Variables.",
-    };
-  }
 
   const rowsHtml = violations
     .map((v) => {
@@ -171,58 +225,43 @@ export async function sendCpaMonitorEmail(
     year: "numeric",
   });
 
-  try {
-    const resend = new Resend(apiKey);
-    const result = await resend.emails.send({
-      from: emailFrom,
-      to: recipients,
-      subject: `🚨 [AutoAds] Phát hiện ${violations.length} chiến dịch CPA cao / đốt tiền không ra đơn (${nowStr})`,
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:760px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #fecaca;border-radius:14px;">
-          <h2 style="color:#dc2626;margin:0 0 8px;">🚨 Cảnh báo tự động từ AutoAds Facebook</h2>
-          <p style="color:#334155;font-size:13px;margin:0 0 16px;">
-            Quét lúc <strong>${nowStr}</strong> · Ngưỡng cảnh báo:
-            <strong>CPA &gt; ${thresholds.highCpaVnd.toLocaleString("vi-VN")} đ/lượt mua</strong> hoặc
-            <strong>Chi tiêu &gt; ${thresholds.noPurchaseSpendVnd.toLocaleString("vi-VN")} đ &amp; 0 lượt mua</strong>.
-          </p>
+  return dispatchEmail({
+    recipients,
+    subject: `🚨 [AutoAds] Cảnh báo ${violations.length} chiến dịch CPA cao / Chi tiêu cao chưa có lượt mua (${nowStr})`,
+    html: `
+      <div style="font-family:Arial,sans-serif;max-width:760px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #fecaca;border-radius:14px;">
+        <h2 style="color:#dc2626;margin:0 0 8px;">🚨 Cảnh báo hiệu suất quảng cáo — AutoAds Facebook</h2>
+        <p style="color:#334155;font-size:13px;margin:0 0 16px;">
+          Thời điểm quét: <strong>${nowStr}</strong> · Ngưỡng cảnh báo:
+          <strong>CPA &gt; ${thresholds.highCpaVnd.toLocaleString("vi-VN")} đ/lượt mua</strong> hoặc
+          <strong>Chi tiêu &gt; ${thresholds.noPurchaseSpendVnd.toLocaleString("vi-VN")} đ &amp; 0 lượt mua</strong>.
+        </p>
 
-          <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
-            <thead>
-              <tr style="background:#f8fafc;border-bottom:2px solid #e2e8f0;font-size:11px;color:#475569;text-transform:uppercase;">
-                <th style="padding:10px 8px;text-align:left;">Chiến dịch / TK</th>
-                <th style="padding:10px 8px;text-align:center;">Lý do</th>
-                <th style="padding:10px 8px;text-align:right;">Chi tiêu hôm nay</th>
-                <th style="padding:10px 8px;text-align:right;">Tin nhắn</th>
-                <th style="padding:10px 8px;text-align:right;">Lượt mua</th>
-                <th style="padding:10px 8px;text-align:right;">CPA</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
+        <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+          <thead>
+            <tr style="background:#f8fafc;border-bottom:2px solid #e2e8f0;font-size:11px;color:#475569;text-transform:uppercase;">
+              <th style="padding:10px 8px;text-align:left;">Chiến dịch / TK</th>
+              <th style="padding:10px 8px;text-align:center;">Lý do</th>
+              <th style="padding:10px 8px;text-align:right;">Chi tiêu hôm nay</th>
+              <th style="padding:10px 8px;text-align:right;">Tin nhắn</th>
+              <th style="padding:10px 8px;text-align:right;">Lượt mua</th>
+              <th style="padding:10px 8px;text-align:right;">CPA</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
 
-          <div style="margin-top:20px;text-align:center;">
-            <a href="${process.env.NEXTAUTH_URL || "https://auto-ads-xlfd.vercel.app"}/reports"
-               style="display:inline-block;padding:10px 20px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:8px;font-size:13px;font-weight:700;">
-              Mở Báo cáo AutoAds để kiểm tra ngay →
-            </a>
-          </div>
-
-          <p style="margin-top:16px;font-size:11px;color:#94a3b8;text-align:center;">
-            Hệ thống đang ở chế độ Chỉ đọc an toàn — chưa tự động tắt chiến dịch.
-          </p>
+        <div style="margin-top:20px;text-align:center;">
+          <a href="${process.env.NEXTAUTH_URL || "https://auto-ads-xlfd.vercel.app"}/reports"
+             style="display:inline-block;padding:10px 20px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:8px;font-size:13px;font-weight:700;">
+            Mở Báo cáo AutoAds để kiểm tra ngay →
+          </a>
         </div>
-      `,
-    });
 
-    if (result.error) {
-      return { sent: false, to: emailTo, reason: result.error.message };
-    }
-    return { sent: true, to: emailTo };
-  } catch (error) {
-    return {
-      sent: false,
-      to: emailTo,
-      reason: error instanceof Error ? error.message : "Lỗi gửi email qua Resend",
-    };
-  }
+        <p style="margin-top:16px;font-size:11px;color:#94a3b8;text-align:center;">
+          Hệ thống đang ở chế độ Chỉ đọc an toàn — chưa tự động tắt chiến dịch.
+        </p>
+      </div>
+    `,
+  });
 }
