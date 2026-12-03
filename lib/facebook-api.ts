@@ -568,6 +568,50 @@ export async function syncFacebookCampaigns(adAccountId: string): Promise<boolea
   return result.ok;
 }
 
+/**
+ * Kiểm tra trạng thái hoạt động thực tế (effective_status === "ACTIVE") trên Facebook
+ * cho tối đa 50 campaignId trong 1 lần gọi API duy nhất.
+ * Trả về tập hợp các campaignId THỰC SỰ đang chạy.
+ */
+export async function getTrulyActiveFacebookCampaignIds(
+  campaignIds: string[],
+  encryptedAccessToken: string
+): Promise<Set<string> | null> {
+  if (campaignIds.length === 0) return new Set();
+  const plainToken = decryptToken(encryptedAccessToken);
+  if (!plainToken) return null;
+
+  const activeSet = new Set<string>();
+  const CHUNK_SIZE = 50;
+
+  try {
+    for (let i = 0; i < campaignIds.length; i += CHUNK_SIZE) {
+      const chunk = campaignIds.slice(i, i + CHUNK_SIZE);
+      const url =
+        `https://graph.facebook.com/${FB_GRAPH_VERSION}/` +
+        `?ids=${encodeURIComponent(chunk.join(","))}` +
+        `&fields=id,status,effective_status` +
+        `&access_token=${encodeURIComponent(plainToken)}`;
+
+      const res = await fetchMetaJsonWithRetry(url, 1);
+      if (!res.ok || !res.data || typeof res.data !== "object") {
+        return null;
+      }
+
+      for (const id of chunk) {
+        const entry = res.data[id];
+        if (entry && entry.effective_status === "ACTIVE") {
+          activeSet.add(id);
+        }
+      }
+    }
+    return activeSet;
+  } catch (error) {
+    console.warn("[FB API] Không thể kiểm tra effective_status:", error);
+    return null;
+  }
+}
+
 // Tạm khóa toàn bộ thao tác bật/tắt chiến dịch và tăng/giảm ngân sách lên Facebook để đảm bảo an toàn 100%
 export const ADS_MUTATIONS_DISABLED = process.env.ENABLE_ADS_MUTATIONS !== "true";
 
