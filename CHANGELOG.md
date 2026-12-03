@@ -1,6 +1,6 @@
 # 📋 CHANGELOG — AutoAds Facebook
 
-> **Cập nhật lần cuối:** 2026-12-01  
+> **Cập nhật lần cuối:** 2026-12-03  
 > **Production URL:** https://auto-ads-xlfd.vercel.app/  
 > **Repository:** https://github.com/000quanbi000/AutoAds  
 > **Trạng thái vận hành hiện tại:** **Chế độ Chỉ đọc an toàn (Read-Only Monitoring & Reporting)** — Đang tạm khóa toàn bộ thao tác bật/tắt chiến dịch và tăng/giảm ngân sách lên Facebook (`ENABLE_ADS_MUTATIONS !== "true"`).
@@ -50,6 +50,16 @@
 - Thêm bảng `CampaignSnapshot` và API `/api/analytics/snapshots` hỗ trợ bộ lọc biểu đồ lịch sử **`24 giờ` / `7 ngày` / `30 ngày`** cùng `% biến động so với hôm qua` tính từ dữ liệu thật.
 - Chuông thông báo tương tác trên Header ([header.tsx](components/shared/header.tsx)), hỗ trợ gửi Email cảnh báo khẩn cấp qua Resend ([lib/notifications.ts](lib/notifications.ts)).
 - Dọn sạch các component thừa từ template cũ và cập nhật Breadcrumb/Sidebar chuẩn tiếng Việt.
+
+### 6. Giám sát CPA cao & Đốt tiền không ra đơn tự động mỗi 30 phút → Gmail (2026-12-03)
+- Tạo [lib/cpa-monitor.ts](lib/cpa-monitor.ts) và API [app/api/cron/cpa-monitor/route.ts](app/api/cron/cpa-monitor/route.ts):
+  - Tự động đồng bộ số liệu hôm nay từ Facebook và quét 2 ngưỡng cảnh báo:
+    - **CPA quá cao:** `> 700.000 đ / lượt mua` (tùy chỉnh qua `ALERT_HIGH_CPA_VND`).
+    - **Tiêu quá nhiều chưa có lượt mua:** `Chi tiêu > 800.000 đ` và `0 lượt mua` (tùy chỉnh qua `ALERT_NO_PURCHASE_SPEND_VND`).
+  - Cơ chế **cooldown 2 giờ/chiến dịch** chống gửi trùng email liên tục.
+  - Gửi email bảng HTML chi tiết (tên BM, chiến dịch, Chi tiêu, Tin nhắn, Lượt mua, CPA) về Gmail (`kyquan1506@gmail.com`) qua Resend.
+- Cấu hình lịch chạy tự động **mỗi 30 phút 24/7 miễn phí** qua GitHub Actions ([.github/workflows/cpa-monitor.yml](.github/workflows/cpa-monitor.yml)).
+- Thêm bảng điều khiển ngưỡng & nút **Quét nhanh / Gửi thử Gmail ngay** trong trang **Cài đặt** (`/settings`).
 
 ---
 

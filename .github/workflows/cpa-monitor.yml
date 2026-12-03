@@ -1,0 +1,24 @@
+name: AutoAds CPA Monitor (Every 30 Minutes)
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run-cpa-monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger AutoAds CPA & High Spend Monitor
+        env:
+          APP_URL: ${{ secrets.AUTOADS_APP_URL || 'https://auto-ads-xlfd.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "ERROR: Missing CRON_SECRET in GitHub Repository Secrets."
+            exit 1
+          fi
+          curl -fsS --max-time 65 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/cpa-monitor"
+          echo ""

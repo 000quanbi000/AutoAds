@@ -13,6 +13,8 @@ import {
   KeyRound,
   ShieldCheck,
   ExternalLink,
+  Mail,
+  BellRing,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -51,9 +53,21 @@ interface SettingsClientProps {
     hasOAuthApp: boolean;
     connectedAccounts: ConnectedAccount[];
   };
+  monitorConfig: {
+    highCpaVnd: number;
+    noPurchaseSpendVnd: number;
+    alertEmailTo: string;
+    hasResendKey: boolean;
+    hasCronSecret: boolean;
+  };
 }
 
-export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsClientProps) {
+export default function SettingsClient({
+  isAdmin,
+  stats,
+  fbConfig,
+  monitorConfig,
+}: SettingsClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -77,6 +91,23 @@ export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsCli
   const [discoveredAccounts, setDiscoveredAccounts] = useState<DiscoveredAccount[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [fbNotice, setFbNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // CPA Monitor test states
+  const [highCpaInput, setHighCpaInput] = useState(String(monitorConfig.highCpaVnd));
+  const [noBuySpendInput, setNoBuySpendInput] = useState(String(monitorConfig.noPurchaseSpendVnd));
+  const [runningMonitor, setRunningMonitor] = useState(false);
+  const [monitorResult, setMonitorResult] = useState<{
+    type: "success" | "error";
+    text: string;
+    violations?: Array<{
+      campaignName: string;
+      adAccountName: string;
+      spend: number;
+      conversions: number;
+      cpa: number;
+      reasonLabel: string;
+    }>;
+  } | null>(null);
 
   useEffect(() => {
     const connected = searchParams.get("fb_connected");
@@ -282,6 +313,49 @@ export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsCli
       text: `Đã đồng bộ xong ${targetAccounts.length} tài khoản BM (${totalCampaigns} chiến dịch hôm nay)! Bạn có thể sang trang Báo cáo để đối chiếu ngay.`,
     });
     router.refresh();
+  }
+
+  async function handleRunCpaMonitor(syncFromFacebook: boolean) {
+    setRunningMonitor(true);
+    setMonitorResult(null);
+    try {
+      const res = await fetch("/api/cron/cpa-monitor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          syncFromFacebook,
+          forceNotify: true,
+          highCpaVnd: parseInt(highCpaInput, 10) || monitorConfig.highCpaVnd,
+          noPurchaseSpendVnd: parseInt(noBuySpendInput, 10) || monitorConfig.noPurchaseSpendVnd,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setMonitorResult({
+          type: "error",
+          text: data.error || "Quét cảnh báo thất bại.",
+        });
+        return;
+      }
+
+      const emailMsg =
+        data.violationsCount === 0
+          ? "Không có chiến dịch nào vượt ngưỡng."
+          : data.email?.sent
+          ? `Đã gửi email cảnh báo về ${data.email.to}!`
+          : `Đã lưu cảnh báo trong App (chưa gửi được Gmail: ${data.email?.reason || "chưa cấu hình RESEND_API_KEY"}).`;
+
+      setMonitorResult({
+        type: "success",
+        text: `Đã quét ${data.checkedCampaigns} chiến dịch có chi tiêu — phát hiện ${data.violationsCount} chiến dịch vượt ngưỡng. ${emailMsg}`,
+        violations: data.violations || [],
+      });
+      router.refresh();
+    } catch {
+      setMonitorResult({ type: "error", text: "Lỗi kết nối khi chạy quét cảnh báo CPA." });
+    } finally {
+      setRunningMonitor(false);
+    }
   }
 
   async function handleSeed() {
@@ -584,6 +658,124 @@ export default function SettingsClient({ isAdmin, stats, fbConfig }: SettingsCli
             3. Khi sẵn sàng cho quy tắc tự động bật/tắt &amp; tăng ngân sách thật trên Facebook, thêm <code className="text-emerald-300">FACEBOOK_MODE=live</code> vào file <code className="text-slate-200">.env.local</code> rồi khởi động lại server.
           </p>
         </div>
+      </div>
+
+      {/* ── PHẦN 1.5: GIÁM SÁT CPA CAO & ĐỐT TIỀN MỖI 30 PHÚT -> GỬI GMAIL ── */}
+      <div className="bg-[#1e293b]/50 backdrop-blur-md rounded-2xl border border-amber-900/40 p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+              <BellRing className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-sm text-white">
+                Giám sát CPA cao &amp; Đốt tiền không ra đơn (Mỗi 30 phút → Gmail)
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Tự động quét toàn bộ chiến dịch có chi tiêu hôm nay và gửi email về{" "}
+                <strong className="text-slate-200">{monitorConfig.alertEmailTo}</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] font-semibold">
+            <span
+              className={cn(
+                "px-2.5 py-1 rounded-full border",
+                monitorConfig.hasResendKey
+                  ? "bg-emerald-950/50 border-emerald-800 text-emerald-400"
+                  : "bg-amber-950/50 border-amber-800 text-amber-400"
+              )}
+            >
+              {monitorConfig.hasResendKey ? "Gmail (Resend): Sẵn sàng" : "Chưa có RESEND_API_KEY"}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div className="p-3.5 bg-[#0f172a]/70 border border-slate-800 rounded-xl space-y-1.5">
+            <label className="text-slate-400 font-semibold block">
+              Ngưỡng 1: CPA quá cao (VNĐ / lượt mua)
+            </label>
+            <input
+              type="number"
+              value={highCpaInput}
+              onChange={(e) => setHighCpaInput(e.target.value)}
+              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm font-bold text-amber-400 focus:outline-none focus:border-blue-500"
+            />
+            <p className="text-[10px] text-slate-500">
+              Mặc định: {monitorConfig.highCpaVnd.toLocaleString("vi-VN")} đ/lượt mua (biến `ALERT_HIGH_CPA_VND`)
+            </p>
+          </div>
+
+          <div className="p-3.5 bg-[#0f172a]/70 border border-slate-800 rounded-xl space-y-1.5">
+            <label className="text-slate-400 font-semibold block">
+              Ngưỡng 2: Chi tiêu quá cao mà 0 lượt mua (VNĐ)
+            </label>
+            <input
+              type="number"
+              value={noBuySpendInput}
+              onChange={(e) => setNoBuySpendInput(e.target.value)}
+              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm font-bold text-rose-400 focus:outline-none focus:border-blue-500"
+            />
+            <p className="text-[10px] text-slate-500">
+              Mặc định: {monitorConfig.noPurchaseSpendVnd.toLocaleString("vi-VN")} đ &amp; 0 lượt mua (`ALERT_NO_PURCHASE_SPEND_VND`)
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            disabled={runningMonitor}
+            onClick={() => handleRunCpaMonitor(false)}
+            className="flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer"
+          >
+            {runningMonitor ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Mail className="w-3.5 h-3.5" />
+            )}
+            Quét nhanh &amp; Gửi thử Gmail ngay
+          </button>
+
+          <button
+            type="button"
+            disabled={runningMonitor}
+            onClick={() => handleRunCpaMonitor(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
+          >
+            {runningMonitor ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
+            Đồng bộ FB + Quét &amp; Gửi Gmail
+          </button>
+        </div>
+
+        {monitorResult && (
+          <div
+            className={cn(
+              "p-3.5 rounded-xl border text-xs space-y-2",
+              monitorResult.type === "success"
+                ? "bg-emerald-950/30 border-emerald-800 text-emerald-300"
+                : "bg-rose-950/40 border-rose-800 text-rose-300"
+            )}
+          >
+            <p className="font-semibold">{monitorResult.text}</p>
+            {monitorResult.violations && monitorResult.violations.length > 0 && (
+              <ul className="space-y-1 text-[11px] text-slate-200 list-disc pl-4">
+                {monitorResult.violations.slice(0, 10).map((v, idx) => (
+                  <li key={idx}>
+                    <strong>{v.campaignName}</strong> ({v.adAccountName}) — {v.reasonLabel} · Chi tiêu:{" "}
+                    {Math.round(v.spend).toLocaleString("vi-VN")} đ · Đơn: {v.conversions}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ── PHẦN 2: THỐNG KÊ DB & SIMULATOR ── */}

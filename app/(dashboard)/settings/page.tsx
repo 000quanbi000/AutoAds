@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import SettingsClient from "@/components/settings/settings-client";
 import { db } from "@/lib/db";
+import { DEFAULT_HIGH_CPA_VND, DEFAULT_NO_PURCHASE_SPEND_VND } from "@/lib/cpa-monitor";
 
 export default async function SettingsPage() {
   const session = await auth();
@@ -62,6 +63,16 @@ export default async function SettingsPage() {
         isLiveMode: process.env.FACEBOOK_MODE === "live",
         hasOAuthApp: Boolean(process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET),
         connectedAccounts,
+      }}
+      monitorConfig={{
+        highCpaVnd: DEFAULT_HIGH_CPA_VND,
+        noPurchaseSpendVnd: DEFAULT_NO_PURCHASE_SPEND_VND,
+        alertEmailTo:
+          process.env.ALERT_EMAIL_TO ||
+          process.env.ALLOWED_ADMIN_EMAIL ||
+          "kyquan1506@gmail.com",
+        hasResendKey: Boolean(process.env.RESEND_API_KEY),
+        hasCronSecret: Boolean(process.env.CRON_SECRET),
       }}
     />
   );
