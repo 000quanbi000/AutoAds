@@ -15,6 +15,8 @@ import {
   ExternalLink,
   Mail,
   BellRing,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -59,6 +61,13 @@ interface SettingsClientProps {
     alertEmailTo: string;
     hasResendKey: boolean;
     hasCronSecret: boolean;
+    isSandboxSender: boolean;
+    initialRecipients: Array<{
+      id: string;
+      email: string;
+      name: string | null;
+      enabled: boolean;
+    }>;
   };
 }
 
@@ -96,6 +105,13 @@ export default function SettingsClient({
   const [highCpaInput, setHighCpaInput] = useState(String(monitorConfig.highCpaVnd));
   const [noBuySpendInput, setNoBuySpendInput] = useState(String(monitorConfig.noPurchaseSpendVnd));
   const [runningMonitor, setRunningMonitor] = useState(false);
+
+  // Alert Recipients states
+  const [recipients, setRecipients] = useState(monitorConfig.initialRecipients);
+  const [newRecipientEmail, setNewRecipientEmail] = useState("");
+  const [newRecipientName, setNewRecipientName] = useState("");
+  const [addingRecipient, setAddingRecipient] = useState(false);
+  const [recipientError, setRecipientError] = useState<string | null>(null);
   const [monitorResult, setMonitorResult] = useState<{
     type: "success" | "error";
     text: string;
@@ -313,6 +329,66 @@ export default function SettingsClient({
       text: `Đã đồng bộ xong ${targetAccounts.length} tài khoản BM (${totalCampaigns} chiến dịch hôm nay)! Bạn có thể sang trang Báo cáo để đối chiếu ngay.`,
     });
     router.refresh();
+  }
+
+  async function handleAddRecipient(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newRecipientEmail.trim()) return;
+    setAddingRecipient(true);
+    setRecipientError(null);
+    try {
+      const res = await fetch("/api/alert-recipients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: newRecipientEmail.trim(),
+          name: newRecipientName.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setRecipientError(data.error || "Không thể thêm email.");
+        return;
+      }
+      setRecipients((prev) => [...prev, data]);
+      setNewRecipientEmail("");
+      setNewRecipientName("");
+    } catch {
+      setRecipientError("Lỗi kết nối máy chủ.");
+    } finally {
+      setAddingRecipient(false);
+    }
+  }
+
+  async function handleToggleRecipient(id: string, currentEnabled: boolean) {
+    setRecipients((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, enabled: !currentEnabled } : r))
+    );
+    try {
+      const res = await fetch("/api/alert-recipients", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, enabled: !currentEnabled }),
+      });
+      if (!res.ok) {
+        setRecipients((prev) =>
+          prev.map((r) => (r.id === id ? { ...r, enabled: currentEnabled } : r))
+        );
+      }
+    } catch {
+      setRecipients((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, enabled: currentEnabled } : r))
+      );
+    }
+  }
+
+  async function handleDeleteRecipient(id: string) {
+    setRecipients((prev) => prev.filter((r) => r.id !== id));
+    try {
+      await fetch(`/api/alert-recipients?id=${id}`, { method: "DELETE" });
+    } catch {
+      router.refresh();
+    }
   }
 
   async function handleRunCpaMonitor(syncFromFacebook: boolean) {
@@ -722,6 +798,101 @@ export default function SettingsClient({
               Mặc định: {monitorConfig.noPurchaseSpendVnd.toLocaleString("vi-VN")} đ &amp; 0 lượt mua (`ALERT_NO_PURCHASE_SPEND_VND`)
             </p>
           </div>
+        </div>
+
+        {/* Danh sách Email nhận cảnh báo */}
+        <div className="p-4 bg-[#0f172a]/70 border border-slate-800 rounded-xl space-y-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <p className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5 text-blue-400" />
+              Danh sách Email nhận thông báo ({1 + recipients.filter((r) => r.enabled).length} đang bật)
+            </p>
+            <span className="text-[10px] text-slate-400">
+              Email chính: <strong className="text-slate-200">{monitorConfig.alertEmailTo}</strong>
+            </span>
+          </div>
+
+          <form onSubmit={handleAddRecipient} className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={newRecipientName}
+              onChange={(e) => setNewRecipientName(e.target.value)}
+              placeholder="Tên người nhận (tùy chọn)"
+              className="sm:w-44 px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
+            />
+            <input
+              type="email"
+              required
+              value={newRecipientEmail}
+              onChange={(e) => setNewRecipientEmail(e.target.value)}
+              placeholder="nhansu@gmail.com"
+              className="flex-1 px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
+            />
+            <button
+              type="submit"
+              disabled={addingRecipient || !newRecipientEmail.trim()}
+              className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold shrink-0 cursor-pointer"
+            >
+              {addingRecipient ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" />
+              )}
+              Thêm Email
+            </button>
+          </form>
+
+          {recipientError && (
+            <p className="text-[11px] text-rose-400">{recipientError}</p>
+          )}
+
+          {recipients.length > 0 && (
+            <div className="divide-y divide-slate-800/80 border border-slate-800/80 rounded-lg overflow-hidden">
+              {recipients.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-900/40 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className={cn("font-semibold", r.enabled ? "text-slate-200" : "text-slate-500 line-through")}>
+                      {r.email}
+                    </span>
+                    {r.name && (
+                      <span className="text-[10px] text-slate-400 ml-2">({r.name})</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleRecipient(r.id, r.enabled)}
+                      className={cn(
+                        "px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer",
+                        r.enabled
+                          ? "bg-emerald-950/60 border-emerald-800 text-emerald-400"
+                          : "bg-slate-800 border-slate-700 text-slate-400"
+                      )}
+                    >
+                      {r.enabled ? "Đang bật" : "Đã tắt"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRecipient(r.id)}
+                      className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                      title="Xóa email này"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {monitorConfig.isSandboxSender && recipients.length > 0 && (
+            <p className="text-[10px] text-amber-400/90 leading-relaxed">
+              💡 Lưu ý từ Resend: Địa chỉ gửi mặc định <code className="text-amber-300">onboarding@resend.dev</code> chỉ cho phép gửi tới Gmail chủ tài khoản Resend. Để gửi đồng thời tới nhiều Gmail nhân sự khác, bạn xác minh thêm 1 tên miền công ty trên <strong>resend.com/domains</strong> và đặt biến <code className="text-amber-300">ALERT_EMAIL_FROM</code> trên Vercel.
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">

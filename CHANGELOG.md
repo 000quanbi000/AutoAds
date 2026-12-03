@@ -60,6 +60,7 @@
   - Gửi email bảng HTML chi tiết (tên BM, chiến dịch, Chi tiêu, Tin nhắn, Lượt mua, CPA) về Gmail (`kyquan1506@gmail.com`) qua Resend.
 - Cấu hình lịch chạy tự động **mỗi 30 phút 24/7 miễn phí** qua GitHub Actions ([.github/workflows/cpa-monitor.yml](.github/workflows/cpa-monitor.yml)).
 - Thêm bảng điều khiển ngưỡng & nút **Quét nhanh / Gửi thử Gmail ngay** trong trang **Cài đặt** (`/settings`).
+- Thêm bảng `AlertRecipient` ([schema.prisma](prisma/schema.prisma)) và API `/api/alert-recipients` cho phép thêm, bật/tắt, xóa nhiều địa chỉ email nhận thông báo ngay trên trang **Cài đặt**.
 
 ---
 

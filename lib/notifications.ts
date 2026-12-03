@@ -1,4 +1,35 @@
 import { Resend } from "resend";
+import { db } from "@/lib/db";
+
+export async function getAlertRecipientEmails(): Promise<string[]> {
+  const emailSet = new Set<string>();
+
+  // 1. Lấy các email mặc định từ biến môi trường (nếu có)
+  const envEmails =
+    process.env.ALERT_EMAIL_TO ||
+    process.env.ALLOWED_ADMIN_EMAIL ||
+    "kyquan1506@gmail.com";
+  for (const raw of envEmails.split(",")) {
+    const clean = raw.trim().toLowerCase();
+    if (clean) emailSet.add(clean);
+  }
+
+  // 2. Gộp thêm toàn bộ email đang bật trong bảng alert_recipients
+  try {
+    const dbRecipients = await db.alertRecipient.findMany({
+      where: { enabled: true },
+      select: { email: true },
+    });
+    for (const r of dbRecipients) {
+      const clean = r.email.trim().toLowerCase();
+      if (clean) emailSet.add(clean);
+    }
+  } catch (err) {
+    console.warn("[Notifications] Không thể đọc bảng alert_recipients, dùng email mặc định:", err);
+  }
+
+  return Array.from(emailSet);
+}
 
 export interface AlertPayload {
   type: string;
@@ -28,13 +59,11 @@ export async function notifyCriticalAlerts(alerts: AlertPayload[]) {
   if (dangerAlerts.length === 0) return { sent: false, reason: "no_danger_alerts" };
 
   const apiKey = process.env.RESEND_API_KEY;
-  const emailTo =
-    process.env.ALERT_EMAIL_TO ||
-    process.env.ALLOWED_ADMIN_EMAIL ||
-    "kyquan1506@gmail.com";
+  const recipients = await getAlertRecipientEmails();
+  const emailTo = recipients.join(", ");
   const emailFrom = process.env.ALERT_EMAIL_FROM || "AutoAds Facebook <onboarding@resend.dev>";
 
-  if (!apiKey) {
+  if (!apiKey || recipients.length === 0) {
     return { sent: false, reason: "missing_resend_api_key" };
   }
 
@@ -49,7 +78,7 @@ export async function notifyCriticalAlerts(alerts: AlertPayload[]) {
 
     const result = await resend.emails.send({
       from: emailFrom,
-      to: emailTo.split(",").map((e) => e.trim()),
+      to: recipients,
       subject: `🚨 [AutoAds] ${dangerAlerts.length} cảnh báo khẩn cấp mới`,
       html: `
         <div style="font-family:sans-serif;max-width:640px;margin:0 auto;padding:20px;border:1px solid #fecaca;border-radius:12px;">
@@ -88,10 +117,8 @@ export async function sendCpaMonitorEmail(
   if (violations.length === 0) return { sent: false, reason: "no_violations" };
 
   const apiKey = process.env.RESEND_API_KEY;
-  const emailTo =
-    process.env.ALERT_EMAIL_TO ||
-    process.env.ALLOWED_ADMIN_EMAIL ||
-    "kyquan1506@gmail.com";
+  const recipients = await getAlertRecipientEmails();
+  const emailTo = recipients.join(", ");
   const emailFrom = process.env.ALERT_EMAIL_FROM || "AutoAds Facebook <onboarding@resend.dev>";
 
   if (!apiKey) {
@@ -148,7 +175,7 @@ export async function sendCpaMonitorEmail(
     const resend = new Resend(apiKey);
     const result = await resend.emails.send({
       from: emailFrom,
-      to: emailTo.split(",").map((e) => e.trim()),
+      to: recipients,
       subject: `🚨 [AutoAds] Phát hiện ${violations.length} chiến dịch CPA cao / đốt tiền không ra đơn (${nowStr})`,
       html: `
         <div style="font-family:Arial,sans-serif;max-width:760px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #fecaca;border-radius:14px;">

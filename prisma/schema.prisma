@@ -79,14 +79,15 @@ model User {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
-  accounts   Account[]
-  sessions   Session[]
-  auditLogs  AuditLog[]
-  adAccounts AdAccount[]
-  rules      AutomationRule[]
-  schedules  SystemSchedule[]
-  alerts     SystemAlert[]
-  logs       SystemLog[]
+  accounts        Account[]
+  sessions        Session[]
+  auditLogs       AuditLog[]
+  adAccounts      AdAccount[]
+  rules           AutomationRule[]
+  schedules       SystemSchedule[]
+  alerts          SystemAlert[]
+  logs            SystemLog[]
+  alertRecipients AlertRecipient[]
 
   @@map("users")
 }
@@ -307,4 +308,20 @@ model SystemLog {
 
   @@index([ownerId])
   @@map("system_logs")
+}
+
+// ── BẢNG DANH SÁCH EMAIL NHẬN CẢNH BÁO (ALERT RECIPIENTS) ──
+model AlertRecipient {
+  id        String   @id @default(cuid())
+  ownerId   String?
+  email     String   @unique
+  name      String?
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+  @@map("alert_recipients")
 }

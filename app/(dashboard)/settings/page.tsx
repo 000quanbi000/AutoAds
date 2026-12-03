@@ -48,6 +48,17 @@ export default async function SettingsPage() {
     hasToken: Boolean(accessToken),
   }));
 
+  let alertRecipients: Array<{ id: string; email: string; name: string | null; enabled: boolean }> = [];
+  try {
+    alertRecipients = await db.alertRecipient.findMany({
+      where: ownerWhere,
+      orderBy: { createdAt: "asc" },
+      select: { id: true, email: true, name: true, enabled: true },
+    });
+  } catch {
+    alertRecipients = [];
+  }
+
   return (
     <SettingsClient
       isAdmin={isAdmin}
@@ -73,6 +84,9 @@ export default async function SettingsPage() {
           "kyquan1506@gmail.com",
         hasResendKey: Boolean(process.env.RESEND_API_KEY),
         hasCronSecret: Boolean(process.env.CRON_SECRET),
+        isSandboxSender:
+          !process.env.ALERT_EMAIL_FROM || process.env.ALERT_EMAIL_FROM.includes("resend.dev"),
+        initialRecipients: alertRecipients,
       }}
     />
   );
