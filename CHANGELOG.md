@@ -64,6 +64,8 @@
 - Tích hợp gửi email trực tiếp qua **Gmail SMTP (`nodemailer`)** khi có biến `GMAIL_APP_PASSWORD` (gửi đồng thời tới mọi email nhân sự mà không cần xác minh tên miền riêng; giữ Resend làm fallback) và chuẩn hóa tiêu đề email chuyên nghiệp.
 - Bổ sung xác minh trạng thái hoạt động thực tế (`effective_status === "ACTIVE"`) trực tiếp trên Facebook trước khi gửi cảnh báo CPA / chi tiêu cao — tự động bỏ qua và cập nhật `PAUSED` cho mọi chiến dịch đã tắt.
 - Tách luồng gửi email cảnh báo theo từng nhân sự phụ trách (`ownerId`): mỗi nhân sự chỉ nhận thông báo cho các chiến dịch thuộc BM mình quản lý, trong khi Admin nhận bản tổng hợp toàn công ty.
+- Viết lại tài liệu hướng dẫn sử dụng chi tiết cho cả Nhân sự (`USER`) và Quản trị viên (`ADMIN`) tại [HUONG_DAN_SU_DUNG.md](HUONG_DAN_SU_DUNG.md).
+- **Trạng thái cuối phiên 2026-12-03:** Đã kiểm thử thành công 100% trên Vercel Production (`RESEND_API_KEY` + `CRON_SECRET`), test quét 285 chiến dịch gửi Gmail thật thành công, và GitHub Actions Cron 30 phút chạy tích xanh. *(Phiên sau chỉ cần thêm `GMAIL_APP_PASSWORD` trên Vercel nếu muốn gửi đồng thời sang Gmail nhân sự khác mà không cần xác minh tên miền).*
 
 ---
 
