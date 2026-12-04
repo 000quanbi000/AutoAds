@@ -24,9 +24,12 @@ export interface SheetServiceAggregate {
 
 export interface SheetPushResult {
   ok: boolean;
+  configId?: string;
+  profileName?: string;
   ownerId: string;
   ownerName: string;
   sheetTabName: string;
+  branchFilter?: string;
   dateYmd: string;
   dateStr: string;
   timeSlot: SheetTimeSlot;
@@ -223,9 +226,44 @@ function campaignMatchesKeyword(normCampaignName: string, rawKeyword: string): b
 }
 
 /**
- * Tự động quét danh sách chiến dịch hiện có của 1 nhân sự để đề xuất danh sách Dịch vụ + Từ khóa
+ * Kiểm tra tên chiến dịch có khớp từ khóa nhân sự & cơ sở (HN / HCM) hay không
  */
-export async function suggestServicesForOwner(ownerId: string): Promise<{
+export function campaignMatchesStaffAndBranch(
+  campaignName: string,
+  staffKeywordsRaw?: string | null,
+  branchFilter?: string | null
+): boolean {
+  const norm = normalizeVietnameseText(campaignName);
+
+  // 1. Lọc theo cơ sở (HN = Hà Nội, HCM = TC2)
+  const br = (branchFilter || "ALL").toUpperCase();
+  if (br === "HN" && !campaignMatchesKeyword(norm, "hn")) {
+    return false;
+  }
+  if (br === "HCM" && !campaignMatchesKeyword(norm, "tc2")) {
+    return false;
+  }
+
+  // 2. Lọc theo từ khóa tên nhân sự trong tên chiến dịch (nếu có nhập)
+  const staffKws = String(staffKeywordsRaw || "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
+  if (staffKws.length > 0) {
+    const hit = staffKws.some((kw) => campaignMatchesKeyword(norm, kw));
+    if (!hit) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Tự động quét danh sách chiến dịch hiện có của 1 nhân sự (có lọc theo từ khóa tên NV & cơ sở nếu nhập)
+ */
+export async function suggestServicesForOwner(
+  ownerId: string,
+  options?: { staffKeywords?: string; branchFilter?: string }
+): Promise<{
   suggested: Array<{
     serviceName: string;
     keywords: string[];
@@ -247,8 +285,10 @@ export async function suggestServicesForOwner(ownerId: string): Promise<{
     orderBy: { spend: "desc" },
   });
 
-  // Khử trùng lặp tên chiến dịch
-  const uniqueNames = Array.from(new Set(campaigns.map((c) => c.name.trim()).filter(Boolean)));
+  // Khử trùng lặp tên chiến dịch + áp dụng lọc tên nhân sự & cơ sở
+  const uniqueNames = Array.from(new Set(campaigns.map((c) => c.name.trim()).filter(Boolean))).filter(
+    (name) => campaignMatchesStaffAndBranch(name, options?.staffKeywords, options?.branchFilter)
+  );
   const matchedNameSet = new Set<string>();
   const suggested: Array<{
     serviceName: string;
@@ -393,18 +433,69 @@ export function aggregateCampaignsByServices(
 }
 
 /**
- * Chạy tổng hợp & đẩy báo cáo lên Google Sheet cho 1 nhân sự cụ thể
+ * Quét trực tiếp số liệu insights 1 ngày từ Facebook cho toàn bộ TKQC của 1 ownerId (dùng chung cho nhiều hồ sơ nhân sự để tránh quét lặp)
  */
-export async function pushSheetReportForOwner(params: {
-  ownerId: string;
+export async function fetchOwnerFacebookInsightsForDate(
+  ownerId: string,
+  dateYmd: string
+): Promise<{
+  items: CampaignInsightSnapshotItem[];
+  syncedAccounts: number;
+  syncErrors: number;
+}> {
+  const adAccounts = await db.adAccount.findMany({
+    where: {
+      ownerId,
+      fbAccountId: { not: null },
+      accessToken: { not: null },
+    },
+    select: {
+      id: true,
+      fbAccountId: true,
+      name: true,
+      currency: true,
+      accessToken: true,
+    },
+  });
+
+  const items: CampaignInsightSnapshotItem[] = [];
+  let syncedAccounts = 0;
+  let syncErrors = 0;
+
+  const BATCH_SIZE = 3;
+  for (let i = 0; i < adAccounts.length; i += BATCH_SIZE) {
+    const batch = adAccounts.slice(i, i + BATCH_SIZE);
+    const batchResults = await Promise.all(
+      batch.map((acc) => fetchFacebookCampaignInsightsForRange(acc, dateYmd, dateYmd))
+    );
+    for (const r of batchResults) {
+      if (r.ok) {
+        syncedAccounts++;
+        items.push(...r.items);
+      } else {
+        syncErrors++;
+      }
+    }
+  }
+
+  return { items, syncedAccounts, syncErrors };
+}
+
+/**
+ * Chạy tổng hợp & đẩy báo cáo cho 1 hồ sơ SheetReportConfig cụ thể (hỗ trợ lọc theo từ khóa tên NV + cơ sở HN/HCM)
+ */
+export async function pushSheetReportForConfig(params: {
+  configId: string;
   timeSlot: SheetTimeSlot;
-  dateYmd?: string; // Mặc định: hôm nay (nếu 17h), hôm qua (nếu 24h) theo giờ VN
+  dateYmd?: string;
   syncFromFacebook?: boolean;
-  dryRun?: boolean; // Nếu true: chỉ trả về số liệu xem trước, không lưu DB và không gửi Sheet
-  pushToSheet?: boolean; // Mặc định true: nếu có webhookUrl thì đẩy luôn sang Google Sheet
+  dryRun?: boolean;
+  pushToSheet?: boolean;
+  prefetchedCampaigns?: CampaignInsightSnapshotItem[];
+  prefetchedSyncStats?: { syncedAccounts: number; syncErrors: number };
 }): Promise<SheetPushResult> {
   const config = await db.sheetReportConfig.findUnique({
-    where: { ownerId: params.ownerId },
+    where: { id: params.configId },
     include: {
       owner: { select: { id: true, name: true, email: true } },
     },
@@ -420,7 +511,8 @@ export async function pushSheetReportForOwner(params: {
   if (!config) {
     return {
       ok: false,
-      ownerId: params.ownerId,
+      configId: params.configId,
+      ownerId: "",
       ownerName: "Chưa cấu hình",
       sheetTabName: "",
       dateYmd,
@@ -430,19 +522,22 @@ export async function pushSheetReportForOwner(params: {
       syncErrors: 0,
       items: [],
       unmatchedCampaigns: [],
-      error: "Nhân sự này chưa lưu cấu hình Google Sheet.",
+      error: "Không tìm thấy hồ sơ cấu hình báo cáo.",
     };
   }
 
-  const ownerName = config.owner?.name || config.owner?.email || params.ownerId;
+  const ownerName = config.owner?.name || config.owner?.email || config.ownerId;
   const serviceRules = parseServiceRules(config.services);
 
   if (serviceRules.length === 0) {
     return {
       ok: false,
-      ownerId: params.ownerId,
+      configId: config.id,
+      profileName: config.profileName,
+      ownerId: config.ownerId,
       ownerName,
       sheetTabName: config.sheetTabName,
+      branchFilter: config.branchFilter,
       dateYmd,
       dateStr,
       timeSlot: params.timeSlot,
@@ -450,51 +545,25 @@ export async function pushSheetReportForOwner(params: {
       syncErrors: 0,
       items: [],
       unmatchedCampaigns: [],
-      error: "Chưa có dịch vụ / từ khóa nào trong cấu hình của nhân sự này.",
+      error: `Hồ sơ "${config.profileName}" chưa có dịch vụ / từ khóa nào.`,
     };
   }
 
   const syncFromFacebook = params.syncFromFacebook !== false;
-  let syncedAccounts = 0;
-  let syncErrors = 0;
-  const allCampaignItems: CampaignInsightSnapshotItem[] = [];
+  let syncedAccounts = params.prefetchedSyncStats?.syncedAccounts ?? 0;
+  let syncErrors = params.prefetchedSyncStats?.syncErrors ?? 0;
+  let allCampaignItems: CampaignInsightSnapshotItem[] = [];
 
-  if (syncFromFacebook) {
-    const adAccounts = await db.adAccount.findMany({
-      where: {
-        ownerId: params.ownerId,
-        fbAccountId: { not: null },
-        accessToken: { not: null },
-      },
-      select: {
-        id: true,
-        fbAccountId: true,
-        name: true,
-        currency: true,
-        accessToken: true,
-      },
-    });
-
-    // Quét song song theo lô 3 tài khoản để tránh rate-limit Meta
-    const BATCH_SIZE = 3;
-    for (let i = 0; i < adAccounts.length; i += BATCH_SIZE) {
-      const batch = adAccounts.slice(i, i + BATCH_SIZE);
-      const batchResults = await Promise.all(
-        batch.map((acc) => fetchFacebookCampaignInsightsForRange(acc, dateYmd, dateYmd))
-      );
-      for (const r of batchResults) {
-        if (r.ok) {
-          syncedAccounts++;
-          allCampaignItems.push(...r.items);
-        } else {
-          syncErrors++;
-        }
-      }
-    }
+  if (params.prefetchedCampaigns) {
+    allCampaignItems = params.prefetchedCampaigns;
+  } else if (syncFromFacebook) {
+    const fetched = await fetchOwnerFacebookInsightsForDate(config.ownerId, dateYmd);
+    allCampaignItems = fetched.items;
+    syncedAccounts = fetched.syncedAccounts;
+    syncErrors = fetched.syncErrors;
   } else {
-    // Đọc từ DB hiện có (chủ yếu dùng cho xem trước nhanh)
     const dbCampaigns = await db.campaign.findMany({
-      where: { adAccount: { ownerId: params.ownerId } },
+      where: { adAccount: { ownerId: config.ownerId } },
       include: { adAccount: { select: { id: true, fbAccountId: true, name: true, currency: true } } },
     });
     for (const c of dbCampaigns) {
@@ -512,14 +581,22 @@ export async function pushSheetReportForOwner(params: {
     }
   }
 
-  const { items, unmatchedCampaigns } = aggregateCampaignsByServices(allCampaignItems, serviceRules);
+  // Lọc chiến dịch theo từ khóa tên nhân sự (staffKeywords) và cơ sở (branchFilter: ALL / HN / HCM)
+  const scopedCampaignItems = allCampaignItems.filter((c) =>
+    campaignMatchesStaffAndBranch(c.campaignName, config.staffKeywords, config.branchFilter)
+  );
+
+  const { items, unmatchedCampaigns } = aggregateCampaignsByServices(scopedCampaignItems, serviceRules);
 
   if (params.dryRun) {
     return {
       ok: true,
-      ownerId: params.ownerId,
+      configId: config.id,
+      profileName: config.profileName,
+      ownerId: config.ownerId,
       ownerName,
       sheetTabName: config.sheetTabName,
+      branchFilter: config.branchFilter,
       dateYmd,
       dateStr,
       timeSlot: params.timeSlot,
@@ -531,14 +608,15 @@ export async function pushSheetReportForOwner(params: {
   }
 
   // 1. Luôn lưu bảng báo cáo khung giờ vào Database của App trước (lịch sử vĩnh viễn trên AutoAds)
-  // Đồng thời xóa các dòng dịch vụ cũ đã bị gỡ khỏi cấu hình trong cùng (ownerId, ngày, khung giờ)
-  const displayStaff = config.staffLabel || ownerName;
+  const displayStaff = config.staffLabel || config.profileName || ownerName;
   const sourceVal = config.sourceLabel || "Facebook";
+  const branchVal = config.branchFilter || "ALL";
   const activeServiceNames = items.map((it) => it.serviceName);
   await db.$transaction([
     db.hourlyServiceReport.deleteMany({
       where: {
-        ownerId: params.ownerId,
+        ownerId: config.ownerId,
+        staffLabel: displayStaff,
         reportDate: dateYmd,
         timeSlot: params.timeSlot,
         serviceName: { notIn: activeServiceNames },
@@ -547,18 +625,21 @@ export async function pushSheetReportForOwner(params: {
     ...items.map((it) =>
       db.hourlyServiceReport.upsert({
         where: {
-          ownerId_reportDate_timeSlot_serviceName: {
-            ownerId: params.ownerId,
+          ownerId_staffLabel_reportDate_timeSlot_serviceName: {
+            ownerId: config.ownerId,
+            staffLabel: displayStaff,
             reportDate: dateYmd,
             timeSlot: params.timeSlot,
             serviceName: it.serviceName,
           },
         },
         create: {
-          ownerId: params.ownerId,
+          ownerId: config.ownerId,
+          configId: config.id,
           reportDate: dateYmd,
           source: sourceVal,
           timeSlot: params.timeSlot,
+          branch: branchVal,
           serviceName: it.serviceName,
           staffLabel: displayStaff,
           msg: it.msg,
@@ -567,8 +648,9 @@ export async function pushSheetReportForOwner(params: {
           matchedCampaigns: it.matchedCampaignCount,
         },
         update: {
+          configId: config.id,
           source: sourceVal,
-          staffLabel: displayStaff,
+          branch: branchVal,
           msg: it.msg,
           spend: it.spend,
           purchases: it.purchases,
@@ -585,8 +667,8 @@ export async function pushSheetReportForOwner(params: {
   if (!shouldPushToSheet) {
     const note =
       params.pushToSheet === false
-        ? `Đã chốt & lưu ${items.length} dòng (${dateStr} - ${params.timeSlot}) vào bảng trên App.`
-        : `Đã chốt & lưu ${items.length} dòng (${dateStr} - ${params.timeSlot}) vào App (chưa gắn link Google Sheet).`;
+        ? `Đã chốt & lưu ${items.length} dòng cho "${displayStaff}" (${dateStr} - ${params.timeSlot}) vào bảng trên App.`
+        : `Đã chốt & lưu ${items.length} dòng cho "${displayStaff}" (${dateStr} - ${params.timeSlot}) vào App (chưa gắn link Google Sheet).`;
 
     await db.sheetReportConfig.update({
       where: { id: config.id },
@@ -599,7 +681,7 @@ export async function pushSheetReportForOwner(params: {
 
     await db.systemLog.create({
       data: {
-        ownerId: params.ownerId,
+        ownerId: config.ownerId,
         action: `Chốt báo cáo khung giờ (${params.timeSlot})`,
         target: `${displayStaff} • ${dateStr}`,
         status: "SUCCESS",
@@ -609,9 +691,12 @@ export async function pushSheetReportForOwner(params: {
 
     return {
       ok: true,
-      ownerId: params.ownerId,
+      configId: config.id,
+      profileName: config.profileName,
+      ownerId: config.ownerId,
       ownerName,
       sheetTabName: config.sheetTabName,
+      branchFilter: branchVal,
       dateYmd,
       dateStr,
       timeSlot: params.timeSlot,
@@ -669,7 +754,8 @@ export async function pushSheetReportForOwner(params: {
           const synced = r.status === "UPDATED" || r.status === "APPENDED";
           return db.hourlyServiceReport.updateMany({
             where: {
-              ownerId: params.ownerId,
+              ownerId: config.ownerId,
+              staffLabel: displayStaff,
               reportDate: dateYmd,
               timeSlot: params.timeSlot,
               serviceName: r.serviceName,
@@ -708,7 +794,7 @@ export async function pushSheetReportForOwner(params: {
 
     await db.systemLog.create({
       data: {
-        ownerId: params.ownerId,
+        ownerId: config.ownerId,
         action: `Đẩy Google Sheet (${params.timeSlot})`,
         target: `${config.sheetTabName} • ${dateStr}`,
         status: isSuccess ? "SUCCESS" : "FAILED",
@@ -718,9 +804,12 @@ export async function pushSheetReportForOwner(params: {
 
     return {
       ok: isSuccess,
-      ownerId: params.ownerId,
+      configId: config.id,
+      profileName: config.profileName,
+      ownerId: config.ownerId,
       ownerName,
       sheetTabName: config.sheetTabName,
+      branchFilter: branchVal,
       dateYmd,
       dateStr,
       timeSlot: params.timeSlot,
@@ -744,9 +833,12 @@ export async function pushSheetReportForOwner(params: {
     });
     return {
       ok: false,
-      ownerId: params.ownerId,
+      configId: config.id,
+      profileName: config.profileName,
+      ownerId: config.ownerId,
       ownerName,
       sheetTabName: config.sheetTabName,
+      branchFilter: branchVal,
       dateYmd,
       dateStr,
       timeSlot: params.timeSlot,
@@ -761,29 +853,102 @@ export async function pushSheetReportForOwner(params: {
 }
 
 /**
- * Chạy Cron đẩy báo cáo Google Sheet cho TẤT CẢ nhân sự đang bật cấu hình
+ * Wrapper tương thích ngược: tìm cấu hình đầu tiên của ownerId để chạy
  */
-export async function runScheduledSheetReports(timeSlot: SheetTimeSlot, dateYmd?: string) {
+export async function pushSheetReportForOwner(params: {
+  ownerId: string;
+  configId?: string;
+  timeSlot: SheetTimeSlot;
+  dateYmd?: string;
+  syncFromFacebook?: boolean;
+  dryRun?: boolean;
+  pushToSheet?: boolean;
+}): Promise<SheetPushResult> {
+  if (params.configId) {
+    return pushSheetReportForConfig({ ...params, configId: params.configId });
+  }
+  const firstConfig = await db.sheetReportConfig.findFirst({
+    where: { ownerId: params.ownerId },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  if (!firstConfig) {
+    const defaultDate = getVietnamDateInfo(params.timeSlot === "24h" ? -1 : 0);
+    const dateYmd = params.dateYmd || defaultDate.ymd;
+    return {
+      ok: false,
+      ownerId: params.ownerId,
+      ownerName: "Chưa cấu hình",
+      sheetTabName: "",
+      dateYmd,
+      dateStr: ymdToDmy(dateYmd),
+      timeSlot: params.timeSlot,
+      syncedAccounts: 0,
+      syncErrors: 0,
+      items: [],
+      unmatchedCampaigns: [],
+      error: "Chưa có hồ sơ nhân sự nào được cấu hình.",
+    };
+  }
+  return pushSheetReportForConfig({ ...params, configId: firstConfig.id });
+}
+
+/**
+ * Chạy đồng loạt cho TẤT CẢ hồ sơ nhân sự đang bật:
+ * Chỉ quét Facebook 1 LẦN DUY NHẤT cho mỗi ownerId rồi phân bổ cho toàn bộ hồ sơ nhân sự (siêu nhanh, chống Rate Limit!)
+ */
+export async function runScheduledSheetReports(
+  timeSlot: SheetTimeSlot,
+  dateYmd?: string,
+  options?: { ownerId?: string; pushToSheet?: boolean }
+) {
+  const defaultDate = getVietnamDateInfo(timeSlot === "24h" ? -1 : 0);
+  const resolvedDateYmd =
+    dateYmd && /^\d{4}-\d{2}-\d{2}$/.test(dateYmd) ? dateYmd : defaultDate.ymd;
+
   const configs = await db.sheetReportConfig.findMany({
-    where: { enabled: true },
-    select: { ownerId: true },
+    where: {
+      enabled: true,
+      ...(options?.ownerId ? { ownerId: options.ownerId } : {}),
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, ownerId: true },
   });
 
-  const results: SheetPushResult[] = [];
+  // Gom nhóm theo ownerId để mỗi chủ tài khoản chỉ quét Facebook 1 lần duy nhất
+  const byOwner = new Map<string, string[]>();
   for (const cfg of configs) {
-    const res = await pushSheetReportForOwner({
-      ownerId: cfg.ownerId,
-      timeSlot,
-      dateYmd,
-      syncFromFacebook: true,
-      dryRun: false,
-    });
-    results.push(res);
+    const list = byOwner.get(cfg.ownerId) || [];
+    list.push(cfg.id);
+    byOwner.set(cfg.ownerId, list);
+  }
+
+  const results: SheetPushResult[] = [];
+  for (const [ownerId, configIds] of byOwner.entries()) {
+    const fetched = await fetchOwnerFacebookInsightsForDate(ownerId, resolvedDateYmd);
+    for (const configId of configIds) {
+      const res = await pushSheetReportForConfig({
+        configId,
+        timeSlot,
+        dateYmd: resolvedDateYmd,
+        syncFromFacebook: false,
+        dryRun: false,
+        pushToSheet: options?.pushToSheet !== false,
+        prefetchedCampaigns: fetched.items,
+        prefetchedSyncStats: {
+          syncedAccounts: fetched.syncedAccounts,
+          syncErrors: fetched.syncErrors,
+        },
+      });
+      results.push(res);
+    }
   }
 
   return {
     success: true,
     timeSlot,
+    dateYmd: resolvedDateYmd,
+    dateStr: ymdToDmy(resolvedDateYmd),
     totalConfigs: configs.length,
     succeeded: results.filter((r) => r.ok).length,
     failed: results.filter((r) => !r.ok).length,

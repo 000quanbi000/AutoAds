@@ -9,26 +9,33 @@ export async function GET(request: Request) {
     if (errorResponse || !session) return errorResponse!;
 
     const { searchParams } = new URL(request.url);
-    const requestedOwnerId = searchParams.get("ownerId");
+    const requestedConfigId = searchParams.get("configId");
     const includeMerged = searchParams.get("includeMerged") === "true";
     const isAdmin = isAdminRole(session.user.role);
-    const targetOwnerId =
-      isAdmin && requestedOwnerId ? requestedOwnerId : session.user.id;
 
-    const config = await db.sheetReportConfig.findUnique({
-      where: { ownerId: targetOwnerId },
+    const rawProfiles = await db.sheetReportConfig.findMany({
+      where: isAdmin ? {} : { ownerId: session.user.id },
+      include: {
+        owner: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: "asc" },
     });
 
-    // Nếu cần danh sách dịch vụ gộp của toàn bộ nhân sự (cho Tab Báo cáo theo Cơ sở)
+    const profiles = rawProfiles.map((p) => ({
+      ...p,
+      services: parseServiceRules(p.services),
+    }));
+
+    const activeConfig =
+      (requestedConfigId
+        ? profiles.find((p) => p.id === requestedConfigId)
+        : profiles[0]) || null;
+
     let mergedServices: Array<{ serviceName: string; keywords: string[] }> = [];
     if (includeMerged) {
-      const configs = await db.sheetReportConfig.findMany({
-        where: isAdmin ? {} : { ownerId: session.user.id },
-        select: { services: true },
-      });
       const map = new Map<string, { serviceName: string; keywords: Set<string> }>();
-      for (const c of configs) {
-        for (const rule of parseServiceRules(c.services)) {
+      for (const p of profiles) {
+        for (const rule of p.services) {
           const key = rule.serviceName.trim().toLowerCase();
           const existing = map.get(key);
           if (existing) {
@@ -47,44 +54,17 @@ export async function GET(request: Request) {
       }));
     }
 
-    // Nếu là Admin, trả thêm danh sách tất cả nhân sự để dễ chuyển qua lại cấu hình từng tab
-    const staffList = isAdmin
-      ? await db.user.findMany({
-          where: { active: true },
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            role: true,
-            sheetConfig: {
-              select: {
-                enabled: true,
-                sheetTabName: true,
-                lastSyncedAt: true,
-                lastSyncStatus: true,
-              },
-            },
-          },
-          orderBy: { createdAt: "asc" },
-        })
-      : [];
-
     return NextResponse.json({
-      targetOwnerId,
       isAdmin,
-      config: config
-        ? {
-            ...config,
-            services: parseServiceRules(config.services),
-          }
-        : null,
+      currentUserId: session.user.id,
+      profiles,
+      config: activeConfig,
       mergedServices,
-      staffList,
     });
   } catch (error) {
     console.error("[Sheet Config GET] Lỗi:", error);
     return NextResponse.json(
-      { error: "Không thể tải cấu hình Google Sheet." },
+      { error: "Không thể tải danh sách hồ sơ cấu hình báo cáo." },
       { status: 500 }
     );
   }
@@ -97,13 +77,17 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const isAdmin = isAdminRole(session.user.role);
-    const targetOwnerId =
-      isAdmin && body.ownerId ? String(body.ownerId) : session.user.id;
 
+    const configId = body.configId && body.configId !== "new" ? String(body.configId) : null;
+    const profileName =
+      String(body.profileName || body.staffLabel || body.sheetTabName || "Hồ sơ mới").trim();
+    const staffKeywords = String(body.staffKeywords || "").trim();
+    const rawBranch = String(body.branchFilter || "ALL").toUpperCase();
+    const branchFilter = rawBranch === "HN" || rawBranch === "HCM" ? rawBranch : "ALL";
     const webhookUrl = String(body.webhookUrl || "").trim();
     const webhookSecret = body.webhookSecret ? String(body.webhookSecret).trim() : null;
-    const sheetTabName = String(body.sheetTabName || "").trim() || "Báo cáo";
-    const staffLabel = String(body.staffLabel || "").trim();
+    const sheetTabName = String(body.sheetTabName || "").trim() || profileName;
+    const staffLabel = String(body.staffLabel || "").trim() || profileName;
     const sourceLabel = String(body.sourceLabel || "Facebook").trim() || "Facebook";
     const enabled = body.enabled !== false;
     const appendIfMissing = Boolean(body.appendIfMissing);
@@ -116,36 +100,59 @@ export async function POST(request: Request) {
       );
     }
 
-    const saved = await db.sheetReportConfig.upsert({
-      where: { ownerId: targetOwnerId },
-      create: {
-        ownerId: targetOwnerId,
-        enabled,
-        webhookUrl,
-        webhookSecret,
-        sheetTabName,
-        staffLabel,
-        sourceLabel,
-        appendIfMissing,
-        services: services as unknown as object,
-      },
-      update: {
-        enabled,
-        webhookUrl,
-        webhookSecret,
-        sheetTabName,
-        staffLabel,
-        sourceLabel,
-        appendIfMissing,
-        services: services as unknown as object,
-      },
-    });
+    let saved;
+    if (configId) {
+      const existing = await db.sheetReportConfig.findUnique({ where: { id: configId } });
+      if (!existing) {
+        return NextResponse.json({ error: "Không tìm thấy hồ sơ cần cập nhật." }, { status: 404 });
+      }
+      if (!isAdmin && existing.ownerId !== session.user.id) {
+        return NextResponse.json({ error: "Không có quyền sửa hồ sơ này." }, { status: 403 });
+      }
 
-    // Dọn tự động các dòng trống (0đ, 0 MSG, 0 Lượt mua) của những dịch vụ vừa bị xóa khỏi cấu hình nhân sự này
+      saved = await db.sheetReportConfig.update({
+        where: { id: configId },
+        data: {
+          profileName,
+          staffKeywords,
+          branchFilter,
+          enabled,
+          webhookUrl,
+          webhookSecret,
+          sheetTabName,
+          staffLabel,
+          sourceLabel,
+          appendIfMissing,
+          services: services as unknown as object,
+        },
+      });
+    } else {
+      const targetOwnerId =
+        isAdmin && body.ownerId ? String(body.ownerId) : session.user.id;
+      saved = await db.sheetReportConfig.create({
+        data: {
+          ownerId: targetOwnerId,
+          profileName,
+          staffKeywords,
+          branchFilter,
+          enabled,
+          webhookUrl,
+          webhookSecret,
+          sheetTabName,
+          staffLabel,
+          sourceLabel,
+          appendIfMissing,
+          services: services as unknown as object,
+        },
+      });
+    }
+
+    // Dọn tự động các dòng trống (0đ, 0 MSG, 0 BĐTT) của những dịch vụ vừa bị xóa khỏi hồ sơ này
     const activeNames = services.map((s) => s.serviceName);
     await db.hourlyServiceReport.deleteMany({
       where: {
-        ownerId: targetOwnerId,
+        ownerId: saved.ownerId,
+        staffLabel: saved.staffLabel,
         serviceName: { notIn: activeNames },
         spend: 0,
         msg: 0,
@@ -163,7 +170,38 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("[Sheet Config POST] Lỗi:", error);
     return NextResponse.json(
-      { error: "Không thể lưu cấu hình Google Sheet." },
+      { error: "Không thể lưu hồ sơ báo cáo." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
+
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Thiếu ID hồ sơ cần xóa." }, { status: 400 });
+    }
+
+    const existing = await db.sheetReportConfig.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ error: "Không tìm thấy hồ sơ." }, { status: 404 });
+    }
+
+    if (!isAdminRole(session.user.role) && existing.ownerId !== session.user.id) {
+      return NextResponse.json({ error: "Không có quyền xóa hồ sơ này." }, { status: 403 });
+    }
+
+    await db.sheetReportConfig.delete({ where: { id } });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("[Sheet Config DELETE] Lỗi:", error);
+    return NextResponse.json(
+      { error: "Không thể xóa hồ sơ." },
       { status: 500 }
     );
   }

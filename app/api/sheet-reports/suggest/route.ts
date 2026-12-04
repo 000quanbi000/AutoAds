@@ -11,8 +11,13 @@ export async function POST(request: Request) {
     const isAdmin = isAdminRole(session.user.role);
     const targetOwnerId =
       isAdmin && body.ownerId ? String(body.ownerId) : session.user.id;
+    const staffKeywords = typeof body.staffKeywords === "string" ? body.staffKeywords : "";
+    const branchFilter = typeof body.branchFilter === "string" ? body.branchFilter : "ALL";
 
-    const result = await suggestServicesForOwner(targetOwnerId);
+    const result = await suggestServicesForOwner(targetOwnerId, {
+      staffKeywords,
+      branchFilter,
+    });
     return NextResponse.json({
       success: true,
       ownerId: targetOwnerId,

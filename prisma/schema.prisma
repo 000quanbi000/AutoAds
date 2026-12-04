@@ -88,7 +88,7 @@ model User {
   alerts          SystemAlert[]
   logs            SystemLog[]
   alertRecipients AlertRecipient[]
-  sheetConfig     SheetReportConfig?
+  sheetConfigs    SheetReportConfig[]
   hourlyReports   HourlyServiceReport[]
 
   @@map("users")
@@ -328,15 +328,18 @@ model AlertRecipient {
   @@map("alert_recipients")
 }
 
-// ── BẢNG CẤU HÌNH ĐẨY BÁO CÁO TỰ ĐỘNG LÊN GOOGLE SHEET THEO KHUNG GIỜ ──
+// ── BẢNG CẤU HÌNH ĐẨY BÁO CÁO TỰ ĐỘNG LÊN GOOGLE SHEET THEO KHUNG GIỜ (HỒ SƠ NHÂN SỰ) ──
 model SheetReportConfig {
   id              String    @id @default(cuid())
-  ownerId         String    @unique
+  ownerId         String    // Tài khoản nắm quyền kết nối Facebook Ads (thường là Admin)
+  profileName     String    @default("Mặc định") // Tên hồ sơ nhân sự (VD: "Quân - HN", "Nam - HCM")
+  staffKeywords   String    @default("") // Từ khóa lọc tên nhân sự trong tên chiến dịch (VD: "Quan, Quân"). Để trống = lấy tất cả
+  branchFilter    String    @default("ALL") // "ALL" | "HN" | "HCM"
   enabled         Boolean   @default(true)
   webhookUrl      String    @db.Text
   webhookSecret   String?
-  sheetTabName    String    // Tên Tab Google Sheet riêng của nhân sự (VD: "HÀ NỘI", "Quân")
-  staffLabel      String    @default("") // Giá trị cột "TÊN NV" (để trống nếu không cần khớp cột TÊN NV)
+  sheetTabName    String    // Tên Tab Google Sheet riêng của nhân sự (VD: "QuânHN", "NamSG")
+  staffLabel      String    @default("") // Giá trị cột "TÊN NV"
   sourceLabel     String    @default("Facebook") // Giá trị cột "Nguồn"
   appendIfMissing Boolean   @default(false) // Tự thêm dòng mới nếu chưa có dòng tạo sẵn
   services        Json      // Array<{ serviceName: string; keywords: string[] }>
@@ -348,6 +351,7 @@ model SheetReportConfig {
 
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
+  @@index([ownerId])
   @@map("sheet_report_configs")
 }
 
@@ -355,9 +359,11 @@ model SheetReportConfig {
 model HourlyServiceReport {
   id               String    @id @default(cuid())
   ownerId          String
+  configId         String?   // ID hồ sơ SheetReportConfig tạo ra dòng này
   reportDate       String    // YYYY-MM-DD (theo giờ Việt Nam)
   source           String    @default("Facebook")
   timeSlot         String    // "17h" | "24h"
+  branch           String    @default("ALL") // "ALL" | "HN" | "HCM"
   serviceName      String    // Tên dịch vụ / Nội dung (VD: "Ngực", "Mũi")
   staffLabel       String    @default("") // Tên nhân sự hiển thị cột TÊN NV
   msg              Int       @default(0)
@@ -373,7 +379,7 @@ model HourlyServiceReport {
 
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
-  @@unique([ownerId, reportDate, timeSlot, serviceName])
+  @@unique([ownerId, staffLabel, reportDate, timeSlot, serviceName])
   @@index([ownerId, reportDate])
   @@index([reportDate, timeSlot])
   @@map("hourly_service_reports")
