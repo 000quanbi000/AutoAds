@@ -1,6 +1,7 @@
+import { Suspense } from "react";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import ReportsClient from "@/components/reports/reports-client";
+import ReportsHub from "@/components/reports/reports-hub";
 
 export default async function ReportsPage() {
   const session = await auth();
@@ -8,5 +9,9 @@ export default async function ReportsPage() {
     redirect("/login");
   }
 
-  return <ReportsClient />;
+  return (
+    <Suspense fallback={null}>
+      <ReportsHub />
+    </Suspense>
+  );
 }

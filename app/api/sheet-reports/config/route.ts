@@ -72,19 +72,12 @@ export async function POST(request: Request) {
 
     const webhookUrl = String(body.webhookUrl || "").trim();
     const webhookSecret = body.webhookSecret ? String(body.webhookSecret).trim() : null;
-    const sheetTabName = String(body.sheetTabName || "").trim();
+    const sheetTabName = String(body.sheetTabName || "").trim() || "Báo cáo";
     const staffLabel = String(body.staffLabel || "").trim();
     const sourceLabel = String(body.sourceLabel || "Facebook").trim() || "Facebook";
     const enabled = body.enabled !== false;
     const appendIfMissing = Boolean(body.appendIfMissing);
     const services = parseServiceRules(body.services);
-
-    if (!sheetTabName) {
-      return NextResponse.json(
-        { error: "Vui lòng nhập Tên Tab Google Sheet (ví dụ: HÀ NỘI, Quân...)." },
-        { status: 400 }
-      );
-    }
 
     if (webhookUrl && !webhookUrl.startsWith("https://")) {
       return NextResponse.json(

@@ -32,6 +32,8 @@ export interface SheetPushResult {
   timeSlot: SheetTimeSlot;
   syncedAccounts: number;
   syncErrors: number;
+  savedToAppCount?: number;
+  sheetSkipped?: boolean;
   items: SheetServiceAggregate[];
   unmatchedCampaigns: Array<{ name: string; spend: number; msg: number; purchases: number }>;
   webhookResponse?: {
@@ -396,7 +398,8 @@ export async function pushSheetReportForOwner(params: {
   timeSlot: SheetTimeSlot;
   dateYmd?: string; // Mặc định: hôm nay (nếu 17h), hôm qua (nếu 24h) theo giờ VN
   syncFromFacebook?: boolean;
-  dryRun?: boolean; // Nếu true: chỉ trả về số liệu xem trước, không gửi sang Google Sheet
+  dryRun?: boolean; // Nếu true: chỉ trả về số liệu xem trước, không lưu DB và không gửi Sheet
+  pushToSheet?: boolean; // Mặc định true: nếu có webhookUrl thì đẩy luôn sang Google Sheet
 }): Promise<SheetPushResult> {
   const config = await db.sheetReportConfig.findUnique({
     where: { ownerId: params.ownerId },
@@ -525,9 +528,75 @@ export async function pushSheetReportForOwner(params: {
     };
   }
 
-  if (!config.webhookUrl || !config.webhookUrl.trim().startsWith("http")) {
+  // 1. Luôn lưu bảng báo cáo khung giờ vào Database của App trước (lịch sử vĩnh viễn trên AutoAds)
+  const displayStaff = config.staffLabel || ownerName;
+  const sourceVal = config.sourceLabel || "Facebook";
+  await db.$transaction(
+    items.map((it) =>
+      db.hourlyServiceReport.upsert({
+        where: {
+          ownerId_reportDate_timeSlot_serviceName: {
+            ownerId: params.ownerId,
+            reportDate: dateYmd,
+            timeSlot: params.timeSlot,
+            serviceName: it.serviceName,
+          },
+        },
+        create: {
+          ownerId: params.ownerId,
+          reportDate: dateYmd,
+          source: sourceVal,
+          timeSlot: params.timeSlot,
+          serviceName: it.serviceName,
+          staffLabel: displayStaff,
+          msg: it.msg,
+          spend: it.spend,
+          purchases: it.purchases,
+          matchedCampaigns: it.matchedCampaignCount,
+        },
+        update: {
+          source: sourceVal,
+          staffLabel: displayStaff,
+          msg: it.msg,
+          spend: it.spend,
+          purchases: it.purchases,
+          matchedCampaigns: it.matchedCampaignCount,
+        },
+      })
+    )
+  );
+
+  const shouldPushToSheet =
+    params.pushToSheet !== false &&
+    Boolean(config.webhookUrl && config.webhookUrl.trim().startsWith("http"));
+
+  if (!shouldPushToSheet) {
+    const note =
+      params.pushToSheet === false
+        ? `Đã chốt & lưu ${items.length} dòng (${dateStr} - ${params.timeSlot}) vào bảng trên App.`
+        : `Đã chốt & lưu ${items.length} dòng (${dateStr} - ${params.timeSlot}) vào App (chưa gắn link Google Sheet).`;
+
+    await db.sheetReportConfig.update({
+      where: { id: config.id },
+      data: {
+        lastSyncedAt: new Date(),
+        lastSyncStatus: "SUCCESS",
+        lastSyncMessage: note,
+      },
+    });
+
+    await db.systemLog.create({
+      data: {
+        ownerId: params.ownerId,
+        action: `Chốt báo cáo khung giờ (${params.timeSlot})`,
+        target: `${displayStaff} • ${dateStr}`,
+        status: "SUCCESS",
+        message: note,
+      },
+    });
+
     return {
-      ok: false,
+      ok: true,
       ownerId: params.ownerId,
       ownerName,
       sheetTabName: config.sheetTabName,
@@ -536,9 +605,10 @@ export async function pushSheetReportForOwner(params: {
       timeSlot: params.timeSlot,
       syncedAccounts,
       syncErrors,
+      savedToAppCount: items.length,
+      sheetSkipped: true,
       items,
       unmatchedCampaigns,
-      error: "Thiếu đường link Apps Script Web App (Webhook URL).",
     };
   }
 
@@ -551,7 +621,7 @@ export async function pushSheetReportForOwner(params: {
         dateStr,
         timeSlot: params.timeSlot,
         serviceName: it.serviceName,
-        source: config.sourceLabel || "Facebook",
+        source: sourceVal,
         staffLabel: config.staffLabel || "",
         msg: it.msg,
         spend: it.spend,
@@ -578,9 +648,38 @@ export async function pushSheetReportForOwner(params: {
     }
 
     const isSuccess = Boolean(parsed?.ok);
+
+    // Cập nhật trạng thái đã đẩy Sheet lên từng dòng HourlyServiceReport trong DB
+    if (isSuccess && Array.isArray(parsed?.results)) {
+      const now = new Date();
+      await Promise.all(
+        parsed.results.map((r) => {
+          const synced = r.status === "UPDATED" || r.status === "APPENDED";
+          return db.hourlyServiceReport.updateMany({
+            where: {
+              ownerId: params.ownerId,
+              reportDate: dateYmd,
+              timeSlot: params.timeSlot,
+              serviceName: r.serviceName,
+            },
+            data: {
+              sheetSynced: synced,
+              sheetSyncedAt: synced ? now : undefined,
+              sheetRowNum: typeof r.row === "number" ? r.row : null,
+              sheetSyncNote: synced
+                ? r.status === "UPDATED"
+                  ? `Dòng ${r.row}`
+                  : `Thêm #${r.row}`
+                : r.message || "Chưa thấy dòng khớp",
+            },
+          });
+        })
+      );
+    }
+
     const summaryMsg = isSuccess
-      ? `Tab "${config.sheetTabName}" (${dateStr} - ${params.timeSlot}): cập nhật ${parsed?.updatedCount || 0} dòng, thêm mới ${parsed?.appendedCount || 0} dòng, không tìm thấy ${parsed?.notFoundCount || 0} dòng.`
-      : parsed?.error || `Lỗi gửi Google Sheet (HTTP ${res.status})`;
+      ? `Đã lưu App + đẩy Tab "${config.sheetTabName}" (${dateStr} - ${params.timeSlot}): cập nhật ${parsed?.updatedCount || 0} dòng, thêm mới ${parsed?.appendedCount || 0} dòng, không tìm thấy ${parsed?.notFoundCount || 0} dòng.`
+      : parsed?.error || `Đã lưu vào App nhưng lỗi gửi Google Sheet (HTTP ${res.status})`;
 
     await db.sheetReportConfig.update({
       where: { id: config.id },
@@ -615,6 +714,7 @@ export async function pushSheetReportForOwner(params: {
       timeSlot: params.timeSlot,
       syncedAccounts,
       syncErrors,
+      savedToAppCount: items.length,
       items,
       unmatchedCampaigns,
       webhookResponse: parsed,
@@ -640,6 +740,7 @@ export async function pushSheetReportForOwner(params: {
       timeSlot: params.timeSlot,
       syncedAccounts,
       syncErrors,
+      savedToAppCount: items.length,
       items,
       unmatchedCampaigns,
       error: errMsg,

@@ -50,12 +50,12 @@
   - Tự động khử trùng lặp chiến dịch trên chế độ xem tổng hợp toàn công ty của Admin (báo cáo & email cảnh báo CPA) để không bị cộng đúp chi tiêu khi nhiều nhân sự dùng chung BM.
   - Tự động nhận lại quyền sở hữu các tài khoản cũ (`ownerId: null`) khi kết nối lại qua OAuth hoặc Token.
 
-### 5. Báo cáo tự động Google Sheet theo khung giờ 17h & 24h (2026-12-04)
-- Thêm bảng `SheetReportConfig` trong [prisma/schema.prisma](prisma/schema.prisma) lưu cấu hình riêng cho từng nhân sự: Link Apps Script Web App, Tên Tab Sheet riêng, Cột `TÊN NV`, danh sách Dịch vụ ↔ Từ khóa tùy chỉnh ngay trên web.
-- Tạo trang `/sheet-reports` ([sheet-reports-client.tsx](components/sheet-reports/sheet-reports-client.tsx)) và bộ API (`/api/sheet-reports/config`, `/suggest`, `/push`, `/api/cron/sheet-report`):
-  - **Tự quét & Tạo từ khóa thông minh** ([lib/sheet-report.ts](lib/sheet-report.ts)): tự đọc tên chiến dịch Facebook của từng nhân sự để gợi ý danh sách Dịch vụ & Từ khóa khớp, đồng thời liệt kê các chiến dịch chưa khớp để bổ sung nhanh.
-  - **Mã Google Apps Script cài 1 lần** ([lib/google-apps-script-template.ts](lib/google-apps-script-template.ts)): tự nhận diện cột theo tiêu đề trên từng tab khác nhau, chỉ điền đúng 3 cột `MSG`, `Chi Phí`, `Lượt Mua`, giữ nguyên 100% công thức & dropdown của Sheet.
-  - **Xem trước & Điền bù ngày cũ** mà không làm ghi đè số liệu hôm nay trên Dashboard (`fetchFacebookCampaignInsightsForRange`).
+### 5. Báo cáo khung giờ (17h / 24h) lưu trực tiếp trên App & Đồng bộ Google Sheet (2026-12-04)
+- Gộp chung vào trang `/reports` với 2 tab rõ ràng ([reports-hub.tsx](components/reports/reports-hub.tsx)): **Chi tiết chiến dịch** và **Báo cáo khung giờ (17h / 24h) & Google Sheet** ([hourly-reports-tab.tsx](components/reports/hourly-reports-tab.tsx)); giữ redirect `/sheet-reports` → `/reports?tab=hourly`.
+- Thêm 2 bảng `SheetReportConfig` và `HourlyServiceReport` trong [prisma/schema.prisma](prisma/schema.prisma):
+  - **Tự lưu bảng lịch sử khung giờ ngay trên App** (đầy đủ cột `Ngày | Nguồn | Khung giờ | Nội dung | MSG | Chi Phí | CP/MSG | Lượt Mua | CP/Lượt Mua | TÊN NV | Trạng thái Sheet`), hoạt động độc lập ngay cả khi chưa gắn link Google Sheet, hỗ trợ lọc theo nhân sự/khung giờ/dịch vụ/ngày và xuất Excel (CSV).
+  - **Tự quét & Tạo từ khóa thông minh** ([lib/sheet-report.ts](lib/sheet-report.ts)): tự đọc tên chiến dịch Facebook của từng nhân sự để gợi ý danh sách Dịch vụ & Từ khóa khớp.
+  - **Đẩy sang Google Sheet tùy chọn** bằng mã Apps Script cài 1 lần ([lib/google-apps-script-template.ts](lib/google-apps-script-template.ts)), chỉ điền đúng 3 cột `MSG`, `Chi Phí`, `Lượt Mua`, giữ nguyên công thức & dropdown.
 - Tạo lịch chạy tự động [.github/workflows/sheet-report.yml](.github/workflows/sheet-report.yml): **17:00 hàng ngày** (mốc `17h`, số hôm nay) và **00:05 ngày hôm sau** (mốc `24h`, chốt trọn vẹn số ngày hôm qua).
 
 ### 6. Dashboard, Lịch sử chỉ số & Trải nghiệm người dùng

@@ -18,6 +18,7 @@ export async function POST(request: Request) {
     const dateYmd = typeof body.dateYmd === "string" ? body.dateYmd : undefined;
     const syncFromFacebook = body.syncFromFacebook !== false;
     const dryRun = Boolean(body.dryRun);
+    const pushToSheet = body.pushToSheet !== false;
 
     const result = await pushSheetReportForOwner({
       ownerId: targetOwnerId,
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
       dateYmd,
       syncFromFacebook,
       dryRun,
+      pushToSheet,
     });
 
     return NextResponse.json(result, { status: result.ok ? 200 : 400 });

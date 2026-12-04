@@ -89,6 +89,7 @@ model User {
   logs            SystemLog[]
   alertRecipients AlertRecipient[]
   sheetConfig     SheetReportConfig?
+  hourlyReports   HourlyServiceReport[]
 
   @@map("users")
 }
@@ -348,4 +349,32 @@ model SheetReportConfig {
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@map("sheet_report_configs")
+}
+
+// ── BẢNG LƯU LỊCH SỬ BÁO CÁO KHUNG GIỜ (17h / 24h) NGAY TRÊN APP ──
+model HourlyServiceReport {
+  id               String    @id @default(cuid())
+  ownerId          String
+  reportDate       String    // YYYY-MM-DD (theo giờ Việt Nam)
+  source           String    @default("Facebook")
+  timeSlot         String    // "17h" | "24h"
+  serviceName      String    // Tên dịch vụ / Nội dung (VD: "Ngực", "Mũi")
+  staffLabel       String    @default("") // Tên nhân sự hiển thị cột TÊN NV
+  msg              Int       @default(0)
+  spend            Float     @default(0)
+  purchases        Int       @default(0)
+  matchedCampaigns Int       @default(0)
+  sheetSynced      Boolean   @default(false)
+  sheetSyncedAt    DateTime?
+  sheetRowNum      Int?
+  sheetSyncNote    String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, reportDate, timeSlot, serviceName])
+  @@index([ownerId, reportDate])
+  @@index([reportDate, timeSlot])
+  @@map("hourly_service_reports")
 }
