@@ -367,7 +367,9 @@ export default function BranchReportsTab() {
       const matchedIds = new Set<string>();
 
       for (const rule of parsedRules) {
+        // Mỗi chiến dịch chỉ được tính vào tối đa 1 dịch vụ (tránh cộng đúp khi 2 dịch vụ trùng từ khóa như "Mí" và "Mắt")
         const matched = branchCamps.filter((c) => {
+          if (matchedIds.has(c.id)) return false;
           const norm = normalizeText(c.name);
           return rule.keywords.some((kw) => matchesKeyword(norm, kw));
         });

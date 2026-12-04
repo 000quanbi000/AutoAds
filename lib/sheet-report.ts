@@ -354,6 +354,8 @@ export function aggregateCampaignsByServices(
     const matchedCampaignNames: string[] = [];
 
     dedupedList.forEach((camp, idx) => {
+      // Mỗi chiến dịch chỉ được tính vào tối đa 1 dịch vụ (tránh cộng đúp khi 2 dịch vụ có từ khóa chồng lấn)
+      if (matchedIndices.has(idx)) return;
       const normName = normalizeVietnameseText(camp.campaignName);
       const isMatch = rule.keywords.some((kw) => campaignMatchesKeyword(normName, kw));
       if (isMatch) {
