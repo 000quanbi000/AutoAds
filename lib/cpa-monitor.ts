@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import {
   syncFacebookCampaignsDetailed,
   getTrulyActiveFacebookCampaignIds,
+  extractRawFbCampaignId,
 } from "@/lib/facebook-api";
 import { sendCpaMonitorEmail, type CpaViolationItem } from "@/lib/notifications";
 
@@ -298,8 +299,19 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
       }
 
       if (adminEmails.size > 0) {
+        // Khử trùng lặp theo ID chiến dịch gốc của Facebook cho bản tổng hợp Admin
+        // (tránh báo lặp nếu 2 nhân sự cùng kết nối chung 1 tài khoản quảng cáo)
+        const dedupedAdminViolations: CpaViolationItem[] = [];
+        const seenRawIds = new Set<string>();
+        for (const v of violations) {
+          const key = extractRawFbCampaignId(v.campaignId);
+          if (seenRawIds.has(key)) continue;
+          seenRawIds.add(key);
+          dedupedAdminViolations.push(v);
+        }
+
         const adminRes = await sendCpaMonitorEmail(
-          violations,
+          dedupedAdminViolations,
           { highCpaVnd, noPurchaseSpendVnd },
           Array.from(adminEmails)
         );

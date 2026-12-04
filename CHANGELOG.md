@@ -1,6 +1,6 @@
 # 📋 CHANGELOG — AutoAds Facebook
 
-> **Cập nhật lần cuối:** 2026-12-03  
+> **Cập nhật lần cuối:** 2026-12-04  
 > **Production URL:** https://auto-ads-xlfd.vercel.app/  
 > **Repository:** https://github.com/000quanbi000/AutoAds  
 > **Trạng thái vận hành hiện tại:** **Chế độ Chỉ đọc an toàn (Read-Only Monitoring & Reporting)** — Đang tạm khóa toàn bộ thao tác bật/tắt chiến dịch và tăng/giảm ngân sách lên Facebook (`ENABLE_ADS_MUTATIONS !== "true"`).
@@ -44,6 +44,11 @@
   - Lọc theo **Nhân sự** (cho Admin), **Tài khoản quảng cáo (BM)**, **Trạng thái**, **Chỉ hiện chiến dịch có chi tiêu**.
   - Chọn khung thời gian đồng bộ trực tiếp từ Facebook: **Hôm nay**, **Hôm qua**, **7 ngày qua**, **30 ngày qua**, **Tháng này**, và **Tùy chỉnh ngày (`Từ ngày → Đến ngày`)**.
 - Hiển thị đầy đủ **Tổng chi tiêu**, **Lượt bắt đầu trò chuyện (+ Chi phí/Tin nhắn)**, **Lượt mua (+ Chi phí/Lượt mua)**, dòng **TỔNG CỘNG**, biểu đồ cột xếp hạng và xuất **Excel (CSV chuẩn UTF-8 BOM)** / **In PDF**.
+- **Sửa lỗi thiếu chi tiêu tài khoản dùng chung khi lọc/quét theo nhân sự (2026-12-04):**
+  - Định danh chiến dịch theo khóa riêng của từng tài khoản DB (`${adAccountId}_${fbCampaignId}`) trong [lib/facebook-api.ts](lib/facebook-api.ts), chấm dứt tình trạng 2 nhân sự cùng kết nối chung 1 tài khoản quảng cáo (ví dụ `TK11`, `TK06`) ghi đè quyền sở hữu chiến dịch của nhau khi đồng bộ.
+  - Hỗ trợ tham số `?ownerId=...` trong [app/api/facebook/sync-all/route.ts](app/api/facebook/sync-all/route.ts) và [reports-client.tsx](components/reports/reports-client.tsx): khi Admin chọn lọc 1 nhân sự rồi bấm **Đồng bộ FB**, hệ thống chỉ quét đúng các tài khoản của nhân sự đó.
+  - Tự động khử trùng lặp chiến dịch trên chế độ xem tổng hợp toàn công ty của Admin (báo cáo & email cảnh báo CPA) để không bị cộng đúp chi tiêu khi nhiều nhân sự dùng chung BM.
+  - Tự động nhận lại quyền sở hữu các tài khoản cũ (`ownerId: null`) khi kết nối lại qua OAuth hoặc Token.
 
 ### 5. Dashboard, Lịch sử chỉ số & Trải nghiệm người dùng
 - Sửa lỗi nút "Làm mới dữ liệu" trên Dashboard không còn reset DB.

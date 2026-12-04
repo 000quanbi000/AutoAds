@@ -70,12 +70,20 @@ export async function GET(request: NextRequest) {
 
     const encrypted = encryptToken(longLivedToken);
 
-    // Lưu nhanh danh sách tài khoản BM vào DB theo lô song song (KHÔNG đồng bộ chiến dịch trong callback để tránh timeout!)
+    // Lưu nhanh danh sách tài khoản BM vào DB theo lô song song (nhận lại cả bản ghi cũ chưa gán ownerId nếu có)
     const existingAccounts = await db.adAccount.findMany({
-      where: { ownerId: session.user.id, fbAccountId: { not: null } },
-      select: { id: true, fbAccountId: true },
+      where: {
+        fbAccountId: { not: null },
+        OR: [{ ownerId: session.user.id }, { ownerId: null }],
+      },
+      select: { id: true, fbAccountId: true, ownerId: true },
     });
-    const existingByFbId = new Map(existingAccounts.map((a) => [a.fbAccountId, a.id]));
+    const existingByFbId = new Map<string | null, string>();
+    for (const a of existingAccounts) {
+      if (!existingByFbId.has(a.fbAccountId) || a.ownerId === session.user.id) {
+        existingByFbId.set(a.fbAccountId, a.id);
+      }
+    }
 
     const BATCH_SIZE = 15;
     for (let i = 0; i < discovered.accounts.length; i += BATCH_SIZE) {
@@ -87,6 +95,7 @@ export async function GET(request: NextRequest) {
             return db.adAccount.update({
               where: { id: existingId },
               data: {
+                ownerId: session.user.id,
                 name: acc.name,
                 status: acc.status,
                 balance: acc.balance,

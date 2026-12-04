@@ -489,7 +489,15 @@ export async function syncFacebookCampaignsDetailed(
 
     const items = Array.from(mergedMap.values());
 
-    // 3. Reset sạch số liệu cũ của tài khoản BM này trước khi ghi số mới -> không bao giờ bị cộng dồn số dư khung ngày cũ!
+    // 3. Xóa các bản ghi chiến dịch kiểu cũ (chưa gắn tiền tố adAccountId_) thuộc tài khoản này để tránh trùng lặp,
+    // và reset sạch số liệu cũ trước khi ghi số mới của khung ngày vừa chọn.
+    await db.campaign.deleteMany({
+      where: {
+        adAccountId: account.id,
+        NOT: { id: { startsWith: `${account.id}_` } },
+      },
+    });
+
     await db.campaign.updateMany({
       where: { adAccountId: account.id },
       data: {
@@ -505,14 +513,15 @@ export async function syncFacebookCampaignsDetailed(
       },
     });
 
-    // 4. Ghi DB theo lô nhỏ trong transaction (50 camp/lô) để siêu nhanh trên NeonDB
+    // 4. Ghi DB theo lô nhỏ trong transaction (dùng khóa `${account.id}_${fbCampaignId}` để không bao giờ bị nhân sự khác ghi đè khi dùng chung 1 TK quảng cáo!)
     const CHUNK_SIZE = 50;
     for (let i = 0; i < items.length; i += CHUNK_SIZE) {
       const chunk = items.slice(i, i + CHUNK_SIZE);
       await db.$transaction(
-        chunk.map((item) =>
-          db.campaign.upsert({
-            where: { id: item.id },
+        chunk.map((item) => {
+          const scopedId = `${account.id}_${item.id}`;
+          return db.campaign.upsert({
+            where: { id: scopedId },
             update: {
               adAccountId: account.id,
               name: item.name,
@@ -528,7 +537,7 @@ export async function syncFacebookCampaignsDetailed(
               roas: item.roas,
             },
             create: {
-              id: item.id,
+              id: scopedId,
               adAccountId: account.id,
               name: item.name,
               status: item.status,
@@ -543,8 +552,8 @@ export async function syncFacebookCampaignsDetailed(
               cpa: item.cpa,
               roas: item.roas,
             },
-          })
-        )
+          });
+        })
       );
     }
 
@@ -568,10 +577,15 @@ export async function syncFacebookCampaigns(adAccountId: string): Promise<boolea
   return result.ok;
 }
 
+export function extractRawFbCampaignId(dbCampaignId: string): string {
+  const idx = dbCampaignId.indexOf("_");
+  return idx >= 0 ? dbCampaignId.slice(idx + 1) : dbCampaignId;
+}
+
 /**
  * Kiểm tra trạng thái hoạt động thực tế (effective_status === "ACTIVE") trên Facebook
  * cho tối đa 50 campaignId trong 1 lần gọi API duy nhất.
- * Trả về tập hợp các campaignId THỰC SỰ đang chạy.
+ * Trả về tập hợp các DB campaignId THỰC SỰ đang chạy.
  */
 export async function getTrulyActiveFacebookCampaignIds(
   campaignIds: string[],
@@ -587,9 +601,10 @@ export async function getTrulyActiveFacebookCampaignIds(
   try {
     for (let i = 0; i < campaignIds.length; i += CHUNK_SIZE) {
       const chunk = campaignIds.slice(i, i + CHUNK_SIZE);
+      const rawIds = chunk.map(extractRawFbCampaignId);
       const url =
         `https://graph.facebook.com/${FB_GRAPH_VERSION}/` +
-        `?ids=${encodeURIComponent(chunk.join(","))}` +
+        `?ids=${encodeURIComponent(Array.from(new Set(rawIds)).join(","))}` +
         `&fields=id,status,effective_status` +
         `&access_token=${encodeURIComponent(plainToken)}`;
 
@@ -598,10 +613,11 @@ export async function getTrulyActiveFacebookCampaignIds(
         return null;
       }
 
-      for (const id of chunk) {
-        const entry = res.data[id];
+      for (const dbId of chunk) {
+        const rawId = extractRawFbCampaignId(dbId);
+        const entry = res.data[rawId];
         if (entry && entry.effective_status === "ACTIVE") {
-          activeSet.add(id);
+          activeSet.add(dbId);
         }
       }
     }
@@ -631,7 +647,8 @@ export async function updateFacebookCampaignStatus(
     const plainToken = decryptToken(accessToken);
     if (!plainToken) return false;
 
-    const url = `https://graph.facebook.com/${FB_GRAPH_VERSION}/${campaignId}`;
+    const rawId = extractRawFbCampaignId(campaignId);
+    const url = `https://graph.facebook.com/${FB_GRAPH_VERSION}/${rawId}`;
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -674,7 +691,8 @@ export async function updateFacebookCampaignBudget(
     const plainToken = decryptToken(accessToken);
     if (!plainToken) return false;
 
-    const url = `https://graph.facebook.com/${FB_GRAPH_VERSION}/${campaignId}`;
+    const rawId = extractRawFbCampaignId(campaignId);
+    const url = `https://graph.facebook.com/${FB_GRAPH_VERSION}/${rawId}`;
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

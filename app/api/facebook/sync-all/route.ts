@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAuth, requireEditor, getOwnerWhere } from "@/lib/api-auth";
+import { requireAuth, requireEditor, getOwnerWhere, isAdminRole } from "@/lib/api-auth";
 import { syncFacebookCampaignsDetailed, type FbDatePreset } from "@/lib/facebook-api";
 
 export async function GET(request: Request) {
@@ -10,10 +10,16 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const onlyActive = searchParams.get("onlyActive") === "true";
+    const ownerIdParam = searchParams.get("ownerId");
+
+    const ownerFilter =
+      isAdminRole(session.user.role) && ownerIdParam && ownerIdParam !== "all"
+        ? { ownerId: ownerIdParam }
+        : getOwnerWhere(session);
 
     const accounts = await db.adAccount.findMany({
       where: {
-        ...getOwnerWhere(session),
+        ...ownerFilter,
         fbAccountId: { not: null },
         accessToken: { not: null },
         ...(onlyActive ? { status: "ACTIVE" } : {}),
@@ -24,6 +30,7 @@ export async function GET(request: Request) {
         fbAccountId: true,
         status: true,
         currency: true,
+        ownerId: true,
       },
       orderBy: { name: "asc" },
     });

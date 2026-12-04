@@ -139,12 +139,14 @@ export default function ReportsClient() {
     setSyncProgress(null);
 
     try {
-      // 1. Lấy TOÀN BỘ danh sách tài khoản Facebook cần đồng bộ (không bỏ sót TK bị UNSETTLED / DISABLED / IN_GRACE_PERIOD)
+      // 1. Lấy danh sách tài khoản Facebook cần đồng bộ (tôn trọng đúng bộ lọc Tài khoản & Nhân sự đang chọn!)
       let accountIdsToSync: string[] = [];
       if (accountFilter !== "all") {
         accountIdsToSync = [accountFilter];
       } else {
-        const allRes = await fetch("/api/facebook/sync-all");
+        const ownerQuery =
+          ownerFilter !== "all" ? `?ownerId=${encodeURIComponent(ownerFilter)}` : "";
+        const allRes = await fetch(`/api/facebook/sync-all${ownerQuery}`);
         const allData = await allRes.json();
         accountIdsToSync = (allData.accounts || []).map((a: { id: string }) => a.id);
       }
@@ -282,7 +284,7 @@ export default function ReportsClient() {
       .map((k) => normalizeText(k))
       .filter(Boolean);
 
-    return campaigns
+    const matchedList = campaigns
       .filter((c) => {
         if (ownerFilter !== "all" && c.adAccount?.ownerId !== ownerFilter) return false;
         if (accountFilter !== "all" && c.adAccountId !== accountFilter) return false;
@@ -297,6 +299,21 @@ export default function ReportsClient() {
         return true;
       })
       .sort((a, b) => b.spend - a.spend);
+
+    // Khi Admin xem "Tất cả nhân sự" & "Tất cả tài khoản", tự khử trùng lặp nếu 2 nhân sự cùng kết nối chung 1 TK quảng cáo (fbCampaignId giống nhau)
+    if (ownerFilter === "all" && accountFilter === "all") {
+      const seenFbCamp = new Set<string>();
+      return matchedList.filter((c) => {
+        const idx = c.id.indexOf("_");
+        const rawFbId = idx >= 0 ? c.id.slice(idx + 1) : c.id;
+        const dedupeKey = `${c.adAccount?.fbAccountId || c.adAccountId}:${rawFbId}`;
+        if (seenFbCamp.has(dedupeKey)) return false;
+        seenFbCamp.add(dedupeKey);
+        return true;
+      });
+    }
+
+    return matchedList;
   }, [campaigns, keyword, ownerFilter, accountFilter, statusFilter, onlyWithSpend]);
 
   // Tổng hợp KPI theo đúng tập chiến dịch đang lọc

@@ -56,13 +56,17 @@ export async function POST(request: Request) {
           : `act_${acc.fbAccountId}`;
 
         const existing = await db.adAccount.findFirst({
-          where: { fbAccountId: fbId, ownerId: session.user.id },
+          where: {
+            fbAccountId: fbId,
+            OR: [{ ownerId: session.user.id }, { ownerId: null }],
+          },
         });
 
         const saved = existing
           ? await db.adAccount.update({
               where: { id: existing.id },
               data: {
+                ownerId: session.user.id,
                 name: acc.name,
                 status: acc.status === "ACTIVE" ? "ACTIVE" : "PAUSED",
                 balance: acc.balance || 0,
