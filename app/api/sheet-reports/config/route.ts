@@ -10,6 +10,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const requestedOwnerId = searchParams.get("ownerId");
+    const includeMerged = searchParams.get("includeMerged") === "true";
     const isAdmin = isAdminRole(session.user.role);
     const targetOwnerId =
       isAdmin && requestedOwnerId ? requestedOwnerId : session.user.id;
@@ -17,6 +18,34 @@ export async function GET(request: Request) {
     const config = await db.sheetReportConfig.findUnique({
       where: { ownerId: targetOwnerId },
     });
+
+    // Nếu cần danh sách dịch vụ gộp của toàn bộ nhân sự (cho Tab Báo cáo theo Cơ sở)
+    let mergedServices: Array<{ serviceName: string; keywords: string[] }> = [];
+    if (includeMerged) {
+      const configs = await db.sheetReportConfig.findMany({
+        where: isAdmin ? {} : { ownerId: session.user.id },
+        select: { services: true },
+      });
+      const map = new Map<string, { serviceName: string; keywords: Set<string> }>();
+      for (const c of configs) {
+        for (const rule of parseServiceRules(c.services)) {
+          const key = rule.serviceName.trim().toLowerCase();
+          const existing = map.get(key);
+          if (existing) {
+            for (const kw of rule.keywords) existing.keywords.add(kw);
+          } else {
+            map.set(key, {
+              serviceName: rule.serviceName,
+              keywords: new Set(rule.keywords),
+            });
+          }
+        }
+      }
+      mergedServices = Array.from(map.values()).map((v) => ({
+        serviceName: v.serviceName,
+        keywords: Array.from(v.keywords),
+      }));
+    }
 
     // Nếu là Admin, trả thêm danh sách tất cả nhân sự để dễ chuyển qua lại cấu hình từng tab
     const staffList = isAdmin
@@ -49,6 +78,7 @@ export async function GET(request: Request) {
             services: parseServiceRules(config.services),
           }
         : null,
+      mergedServices,
       staffList,
     });
   } catch (error) {

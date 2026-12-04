@@ -51,7 +51,7 @@
   - Tự động nhận lại quyền sở hữu các tài khoản cũ (`ownerId: null`) khi kết nối lại qua OAuth hoặc Token.
 
 ### 5. Báo cáo khung giờ (17h / 24h) lưu trực tiếp trên App & Đồng bộ Google Sheet (2026-12-04)
-- Gộp chung vào trang `/reports` với 2 tab rõ ràng ([reports-hub.tsx](components/reports/reports-hub.tsx)): **Chi tiết chiến dịch** và **Báo cáo khung giờ (17h / 24h) & Google Sheet** ([hourly-reports-tab.tsx](components/reports/hourly-reports-tab.tsx)); giữ redirect `/sheet-reports` → `/reports?tab=hourly`.
+- Gộp chung vào trang `/reports` với 3 tab rõ ràng ([reports-hub.tsx](components/reports/reports-hub.tsx)): **Chi tiết chiến dịch**, **Báo cáo khung giờ (17h / 24h) & Google Sheet** ([hourly-reports-tab.tsx](components/reports/hourly-reports-tab.tsx)), và **Báo cáo theo Cơ sở (HN / HCM)** ([branch-reports-tab.tsx](components/reports/branch-reports-tab.tsx) — tự động phân loại chiến dịch chứa `HN` là Hà Nội và `TC2` là Sài Gòn / TP.HCM, tổng hợp theo từng dịch vụ, so sánh KPI 2 cơ sở, xem chiến dịch con và xuất CSV).
 - Thêm 2 bảng `SheetReportConfig` và `HourlyServiceReport` trong [prisma/schema.prisma](prisma/schema.prisma):
   - **Tự lưu bảng lịch sử khung giờ ngay trên App** (đầy đủ cột `Ngày | Nguồn | Khung giờ | Nội dung | MSG | Chi Phí | CP/MSG | Lượt Mua | CP/Lượt Mua | TÊN NV | Trạng thái Sheet`), hoạt động độc lập ngay cả khi chưa gắn link Google Sheet, hỗ trợ lọc theo nhân sự/khung giờ/dịch vụ/ngày và xuất Excel (CSV).
   - **Tự quét & Tạo từ khóa thông minh** ([lib/sheet-report.ts](lib/sheet-report.ts)): tự đọc tên chiến dịch Facebook của từng nhân sự để gợi ý danh sách Dịch vụ & Từ khóa khớp.

@@ -2,31 +2,44 @@
 
 import { useState, useEffect } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { BarChart3, FileSpreadsheet } from "lucide-react";
+import { BarChart3, FileSpreadsheet, Building2 } from "lucide-react";
 import ReportsClient from "@/components/reports/reports-client";
 import HourlyReportsTab from "@/components/reports/hourly-reports-tab";
+import BranchReportsTab from "@/components/reports/branch-reports-tab";
 import { cn } from "@/lib/utils";
+
+type ReportTab = "campaigns" | "hourly" | "branch";
 
 export default function ReportsHub() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const initialTab = searchParams.get("tab") === "hourly" ? "hourly" : "campaigns";
-  const [activeTab, setActiveTab] = useState<"campaigns" | "hourly">(initialTab);
+
+  const resolveTab = (param: string | null): ReportTab => {
+    if (param === "hourly") return "hourly";
+    if (param === "branch") return "branch";
+    return "campaigns";
+  };
+
+  const [activeTab, setActiveTab] = useState<ReportTab>(() =>
+    resolveTab(searchParams.get("tab"))
+  );
 
   useEffect(() => {
     const param = searchParams.get("tab");
-    if (param === "hourly") setActiveTab("hourly");
-    else if (param === "campaigns") setActiveTab("campaigns");
+    if (param === "hourly" || param === "branch" || param === "campaigns") {
+      setActiveTab(param);
+    }
   }, [searchParams]);
 
-  function handleSwitchTab(tab: "campaigns" | "hourly") {
+  function handleSwitchTab(tab: ReportTab) {
     setActiveTab(tab);
-    router.replace(tab === "hourly" ? "/reports?tab=hourly" : "/reports", { scroll: false });
+    const url = tab === "campaigns" ? "/reports" : `/reports?tab=${tab}`;
+    router.replace(url, { scroll: false });
   }
 
   return (
     <div className="space-y-6">
-      {/* Thanh chuyển Tab gộp chung Báo cáo chiến dịch & Báo cáo khung giờ / Google Sheet */}
+      {/* Thanh chuyển 3 Tab: Chi tiết chiến dịch | Báo cáo khung giờ | Báo cáo theo Cơ sở */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
         <button
           type="button"
@@ -53,11 +66,27 @@ export default function ReportsHub() {
           )}
         >
           <FileSpreadsheet className="h-4 w-4" />
-          Báo cáo khung giờ (17h / 24h) & Google Sheet
+          Báo cáo khung giờ (17h / 24h) &amp; Google Sheet
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSwitchTab("branch")}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition",
+            activeTab === "branch"
+              ? "bg-orange-600 text-white shadow-lg shadow-orange-900/40"
+              : "border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800 hover:text-white"
+          )}
+        >
+          <Building2 className="h-4 w-4" />
+          Báo cáo theo Cơ sở (HN / HCM)
         </button>
       </div>
 
-      {activeTab === "campaigns" ? <ReportsClient /> : <HourlyReportsTab />}
+      {activeTab === "campaigns" && <ReportsClient />}
+      {activeTab === "hourly" && <HourlyReportsTab />}
+      {activeTab === "branch" && <BranchReportsTab />}
     </div>
   );
 }
