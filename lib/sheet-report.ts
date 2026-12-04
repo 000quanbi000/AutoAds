@@ -529,10 +529,20 @@ export async function pushSheetReportForOwner(params: {
   }
 
   // 1. Luôn lưu bảng báo cáo khung giờ vào Database của App trước (lịch sử vĩnh viễn trên AutoAds)
+  // Đồng thời xóa các dòng dịch vụ cũ đã bị gỡ khỏi cấu hình trong cùng (ownerId, ngày, khung giờ)
   const displayStaff = config.staffLabel || ownerName;
   const sourceVal = config.sourceLabel || "Facebook";
-  await db.$transaction(
-    items.map((it) =>
+  const activeServiceNames = items.map((it) => it.serviceName);
+  await db.$transaction([
+    db.hourlyServiceReport.deleteMany({
+      where: {
+        ownerId: params.ownerId,
+        reportDate: dateYmd,
+        timeSlot: params.timeSlot,
+        serviceName: { notIn: activeServiceNames },
+      },
+    }),
+    ...items.map((it) =>
       db.hourlyServiceReport.upsert({
         where: {
           ownerId_reportDate_timeSlot_serviceName: {
@@ -563,8 +573,8 @@ export async function pushSheetReportForOwner(params: {
           matchedCampaigns: it.matchedCampaignCount,
         },
       })
-    )
-  );
+    ),
+  ]);
 
   const shouldPushToSheet =
     params.pushToSheet !== false &&

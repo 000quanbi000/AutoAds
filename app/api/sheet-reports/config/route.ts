@@ -111,6 +111,18 @@ export async function POST(request: Request) {
       },
     });
 
+    // Dọn tự động các dòng trống (0đ, 0 MSG, 0 Lượt mua) của những dịch vụ vừa bị xóa khỏi cấu hình nhân sự này
+    const activeNames = services.map((s) => s.serviceName);
+    await db.hourlyServiceReport.deleteMany({
+      where: {
+        ownerId: targetOwnerId,
+        serviceName: { notIn: activeNames },
+        spend: 0,
+        msg: 0,
+        purchases: 0,
+      },
+    });
+
     return NextResponse.json({
       success: true,
       config: {

@@ -351,6 +351,7 @@ export default function HourlyReportsTab() {
         text: `Đã lưu cấu hình (${cleanedServices.length} dịch vụ). Bạn có thể bấm "Chốt & Lưu vào App" ngay bây giờ!`,
       });
       loadConfig(selectedOwnerId);
+      loadEntries();
     } catch {
       setNotice({ type: "error", text: "Lỗi kết nối khi lưu cấu hình." });
     } finally {
