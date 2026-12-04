@@ -1,0 +1,679 @@
+import { db } from "@/lib/db";
+import {
+  fetchFacebookCampaignInsightsForRange,
+  extractRawFbCampaignId,
+  type CampaignInsightSnapshotItem,
+} from "@/lib/facebook-api";
+
+export interface ServiceKeywordRule {
+  serviceName: string;
+  keywords: string[];
+}
+
+export type SheetTimeSlot = "17h" | "24h";
+
+export interface SheetServiceAggregate {
+  serviceName: string;
+  keywords: string[];
+  msg: number;
+  spend: number;
+  purchases: number;
+  matchedCampaignCount: number;
+  matchedCampaignNames: string[];
+}
+
+export interface SheetPushResult {
+  ok: boolean;
+  ownerId: string;
+  ownerName: string;
+  sheetTabName: string;
+  dateYmd: string;
+  dateStr: string;
+  timeSlot: SheetTimeSlot;
+  syncedAccounts: number;
+  syncErrors: number;
+  items: SheetServiceAggregate[];
+  unmatchedCampaigns: Array<{ name: string; spend: number; msg: number; purchases: number }>;
+  webhookResponse?: {
+    ok: boolean;
+    updatedCount?: number;
+    appendedCount?: number;
+    notFoundCount?: number;
+    error?: string;
+    results?: Array<{ serviceName: string; status: string; row?: number; message?: string }>;
+  };
+  error?: string;
+}
+
+const DEFAULT_USD_TO_VND = Number(process.env.USD_TO_VND_RATE || 25500);
+
+export function normalizeVietnameseText(text: string): string {
+  return String(text || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Lấy ngày hiện tại / hôm qua theo múi giờ Việt Nam (UTC+7)
+ */
+export function getVietnamDateInfo(offsetDays = 0): { ymd: string; dmy: string } {
+  const now = new Date();
+  const vnMs = now.getTime() + 7 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000;
+  const d = new Date(vnMs);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1;
+  const day = d.getUTCDate();
+  return {
+    ymd: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    dmy: `${day}/${month}/${year}`,
+  };
+}
+
+export function ymdToDmy(ymd: string): string {
+  const m = ymd.match(/^(\d{4})-0?(\d{1,2})-0?(\d{1,2})$/);
+  if (!m) return ymd;
+  return `${parseInt(m[3], 10)}/${parseInt(m[2], 10)}/${m[1]}`;
+}
+
+export function parseServiceRules(raw: unknown): ServiceKeywordRule[] {
+  if (!Array.isArray(raw)) return [];
+  const result: ServiceKeywordRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as { serviceName?: unknown; keywords?: unknown };
+    const serviceName = String(obj.serviceName || "").trim();
+    if (!serviceName) continue;
+    const keywords = Array.isArray(obj.keywords)
+      ? obj.keywords
+          .map((k) => String(k || "").trim())
+          .filter(Boolean)
+      : String(obj.keywords || "")
+          .split(",")
+          .map((k) => k.trim())
+          .filter(Boolean);
+    result.push({
+      serviceName,
+      keywords: keywords.length > 0 ? keywords : [serviceName],
+    });
+  }
+  return result;
+}
+
+/**
+ * Bộ từ điển dịch vụ Thẩm mỹ / PTTM phổ biến để tự động nhận diện từ tên chiến dịch Facebook
+ */
+const BUILTIN_SERVICE_DICTIONARY: Array<{
+  serviceName: string;
+  patterns: string[];
+}> = [
+  {
+    serviceName: "Ngực",
+    patterns: [
+      "nguc",
+      "nang nguc",
+      "treo sa tre",
+      "sa tre",
+      "thu quang",
+      "thu nho nguc",
+      "tui nguc",
+      "mentor",
+      "motiva",
+      "v1",
+    ],
+  },
+  {
+    serviceName: "Mũi",
+    patterns: [
+      "mui",
+      "nang mui",
+      "cau truc",
+      "boc sun",
+      "thu gon canh mui",
+      "canh mui",
+      "sua mui",
+      "sun suon",
+      "megaderm",
+      "surgiform",
+    ],
+  },
+  {
+    serviceName: "Mắt",
+    patterns: [
+      "mat",
+      "cat mi",
+      "bam mi",
+      "nhan mi",
+      "lay mo mi",
+      "treo cung",
+      "cung may",
+      "mo goc mat",
+      "sup mi",
+      "mi mat",
+    ],
+  },
+  {
+    serviceName: "Hút mỡ",
+    patterns: [
+      "hut mo",
+      "mo bung",
+      "thanh bung",
+      "tao hinh bung",
+      "cat da thua",
+      "eo thon",
+      "bap tay",
+      "hut mo dui",
+      "v2",
+    ],
+  },
+  {
+    serviceName: "Mông",
+    patterns: ["mong", "nang mong", "cay mo mong", "v3"],
+  },
+  {
+    serviceName: "Cằm",
+    patterns: ["cam", "don cam", "truot cam", "nong cam"],
+  },
+  {
+    serviceName: "Môi",
+    patterns: ["moi", "tao hinh moi", "cat moi", "tiem moi", "phun moi"],
+  },
+  {
+    serviceName: "Thái dương",
+    patterns: ["thai duong", "don thai duong", "cay mo thai duong"],
+  },
+  {
+    serviceName: "Căng da",
+    patterns: ["cang da", "cang chi", "tre hoa", "nang co", "smas", "hifu", "thermage"],
+  },
+  {
+    serviceName: "Filler / Botox",
+    patterns: ["filler", "botox", "meso", "bap", "cang bong"],
+  },
+  {
+    serviceName: "Da liễu",
+    patterns: ["tri nam", "nam da", "tri mun", "tri seo", "laser", "peel", "tam trang"],
+  },
+  {
+    serviceName: "Hàm mặt",
+    patterns: ["got ham", "ha go ma", "go ma", "ham ho", "ham mom"],
+  },
+  {
+    serviceName: "Thẩm mỹ vùng kín",
+    patterns: ["co be", "vung kin", "se khit", "tmvk"],
+  },
+];
+
+function campaignMatchesKeyword(normCampaignName: string, rawKeyword: string): boolean {
+  const normKw = normalizeVietnameseText(rawKeyword);
+  if (!normKw) return false;
+  // Nếu từ khóa ngắn (<= 3 ký tự như "v1", "mui", "mat", "cam", "moi") thì ưu tiên khớp ranh giới từ để tránh khớp nhầm
+  if (normKw.length <= 3) {
+    const escaped = normKw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
+    return regex.test(normCampaignName);
+  }
+  return normCampaignName.includes(normKw);
+}
+
+/**
+ * Tự động quét danh sách chiến dịch hiện có của 1 nhân sự để đề xuất danh sách Dịch vụ + Từ khóa
+ */
+export async function suggestServicesForOwner(ownerId: string): Promise<{
+  suggested: Array<{
+    serviceName: string;
+    keywords: string[];
+    matchedCount: number;
+    sampleCampaigns: string[];
+  }>;
+  unmatchedCampaigns: string[];
+  totalCampaignsScanned: number;
+}> {
+  const campaigns = await db.campaign.findMany({
+    where: {
+      adAccount: { ownerId },
+    },
+    select: {
+      id: true,
+      name: true,
+      spend: true,
+    },
+    orderBy: { spend: "desc" },
+  });
+
+  // Khử trùng lặp tên chiến dịch
+  const uniqueNames = Array.from(new Set(campaigns.map((c) => c.name.trim()).filter(Boolean)));
+  const matchedNameSet = new Set<string>();
+  const suggested: Array<{
+    serviceName: string;
+    keywords: string[];
+    matchedCount: number;
+    sampleCampaigns: string[];
+  }> = [];
+
+  for (const entry of BUILTIN_SERVICE_DICTIONARY) {
+    const matchedCampaigns: string[] = [];
+    const hitPatterns = new Set<string>();
+
+    for (const campName of uniqueNames) {
+      const norm = normalizeVietnameseText(campName);
+      let matched = false;
+      for (const pat of entry.patterns) {
+        if (campaignMatchesKeyword(norm, pat)) {
+          hitPatterns.add(pat);
+          matched = true;
+        }
+      }
+      if (matched) {
+        matchedCampaigns.push(campName);
+        matchedNameSet.add(campName);
+      }
+    }
+
+    if (matchedCampaigns.length > 0) {
+      suggested.push({
+        serviceName: entry.serviceName,
+        keywords: Array.from(hitPatterns),
+        matchedCount: matchedCampaigns.length,
+        sampleCampaigns: matchedCampaigns.slice(0, 5),
+      });
+    }
+  }
+
+  // Sắp xếp theo số chiến dịch khớp nhiều nhất
+  suggested.sort((a, b) => b.matchedCount - a.matchedCount);
+
+  const unmatchedCampaigns = uniqueNames.filter((name) => !matchedNameSet.has(name)).slice(0, 30);
+
+  return {
+    suggested,
+    unmatchedCampaigns,
+    totalCampaignsScanned: uniqueNames.length,
+  };
+}
+
+/**
+ * Gom nhóm danh sách chiến dịch theo danh sách dịch vụ & từ khóa của nhân sự
+ */
+export function aggregateCampaignsByServices(
+  campaigns: Array<{
+    campaignId: string;
+    campaignName: string;
+    spend: number;
+    messagingConversations: number;
+    conversions: number;
+    currency?: string;
+  }>,
+  serviceRules: ServiceKeywordRule[]
+): {
+  items: SheetServiceAggregate[];
+  unmatchedCampaigns: Array<{ name: string; spend: number; msg: number; purchases: number }>;
+} {
+  // Khử trùng lặp theo raw Facebook Campaign ID (tránh cộng đúp nếu trùng TKQC)
+  const dedupedMap = new Map<
+    string,
+    {
+      campaignName: string;
+      spendVnd: number;
+      msg: number;
+      purchases: number;
+    }
+  >();
+
+  for (const c of campaigns) {
+    const rawId = extractRawFbCampaignId(c.campaignId);
+    const spendVnd =
+      c.currency && c.currency.toUpperCase() === "USD"
+        ? c.spend * DEFAULT_USD_TO_VND
+        : c.spend;
+
+    const existing = dedupedMap.get(rawId);
+    if (!existing || spendVnd > existing.spendVnd) {
+      dedupedMap.set(rawId, {
+        campaignName: c.campaignName,
+        spendVnd,
+        msg: c.messagingConversations || 0,
+        purchases: c.conversions || 0,
+      });
+    }
+  }
+
+  const dedupedList = Array.from(dedupedMap.values());
+  const matchedIndices = new Set<number>();
+
+  const items: SheetServiceAggregate[] = serviceRules.map((rule) => {
+    let msg = 0;
+    let spend = 0;
+    let purchases = 0;
+    const matchedCampaignNames: string[] = [];
+
+    dedupedList.forEach((camp, idx) => {
+      const normName = normalizeVietnameseText(camp.campaignName);
+      const isMatch = rule.keywords.some((kw) => campaignMatchesKeyword(normName, kw));
+      if (isMatch) {
+        msg += camp.msg;
+        spend += camp.spendVnd;
+        purchases += camp.purchases;
+        matchedCampaignNames.push(camp.campaignName);
+        matchedIndices.add(idx);
+      }
+    });
+
+    return {
+      serviceName: rule.serviceName,
+      keywords: rule.keywords,
+      msg,
+      spend: Math.round(spend),
+      purchases,
+      matchedCampaignCount: matchedCampaignNames.length,
+      matchedCampaignNames,
+    };
+  });
+
+  const unmatchedCampaigns = dedupedList
+    .filter((_, idx) => !matchedIndices.has(idx))
+    .filter((c) => c.spendVnd > 0 || c.msg > 0 || c.purchases > 0)
+    .map((c) => ({
+      name: c.campaignName,
+      spend: Math.round(c.spendVnd),
+      msg: c.msg,
+      purchases: c.purchases,
+    }))
+    .sort((a, b) => b.spend - a.spend);
+
+  return { items, unmatchedCampaigns };
+}
+
+/**
+ * Chạy tổng hợp & đẩy báo cáo lên Google Sheet cho 1 nhân sự cụ thể
+ */
+export async function pushSheetReportForOwner(params: {
+  ownerId: string;
+  timeSlot: SheetTimeSlot;
+  dateYmd?: string; // Mặc định: hôm nay (nếu 17h), hôm qua (nếu 24h) theo giờ VN
+  syncFromFacebook?: boolean;
+  dryRun?: boolean; // Nếu true: chỉ trả về số liệu xem trước, không gửi sang Google Sheet
+}): Promise<SheetPushResult> {
+  const config = await db.sheetReportConfig.findUnique({
+    where: { ownerId: params.ownerId },
+    include: {
+      owner: { select: { id: true, name: true, email: true } },
+    },
+  });
+
+  const defaultDate = getVietnamDateInfo(params.timeSlot === "24h" ? -1 : 0);
+  const dateYmd =
+    params.dateYmd && /^\d{4}-\d{2}-\d{2}$/.test(params.dateYmd)
+      ? params.dateYmd
+      : defaultDate.ymd;
+  const dateStr = ymdToDmy(dateYmd);
+
+  if (!config) {
+    return {
+      ok: false,
+      ownerId: params.ownerId,
+      ownerName: "Chưa cấu hình",
+      sheetTabName: "",
+      dateYmd,
+      dateStr,
+      timeSlot: params.timeSlot,
+      syncedAccounts: 0,
+      syncErrors: 0,
+      items: [],
+      unmatchedCampaigns: [],
+      error: "Nhân sự này chưa lưu cấu hình Google Sheet.",
+    };
+  }
+
+  const ownerName = config.owner?.name || config.owner?.email || params.ownerId;
+  const serviceRules = parseServiceRules(config.services);
+
+  if (serviceRules.length === 0) {
+    return {
+      ok: false,
+      ownerId: params.ownerId,
+      ownerName,
+      sheetTabName: config.sheetTabName,
+      dateYmd,
+      dateStr,
+      timeSlot: params.timeSlot,
+      syncedAccounts: 0,
+      syncErrors: 0,
+      items: [],
+      unmatchedCampaigns: [],
+      error: "Chưa có dịch vụ / từ khóa nào trong cấu hình của nhân sự này.",
+    };
+  }
+
+  const syncFromFacebook = params.syncFromFacebook !== false;
+  let syncedAccounts = 0;
+  let syncErrors = 0;
+  const allCampaignItems: CampaignInsightSnapshotItem[] = [];
+
+  if (syncFromFacebook) {
+    const adAccounts = await db.adAccount.findMany({
+      where: {
+        ownerId: params.ownerId,
+        fbAccountId: { not: null },
+        accessToken: { not: null },
+      },
+      select: {
+        id: true,
+        fbAccountId: true,
+        name: true,
+        currency: true,
+        accessToken: true,
+      },
+    });
+
+    // Quét song song theo lô 3 tài khoản để tránh rate-limit Meta
+    const BATCH_SIZE = 3;
+    for (let i = 0; i < adAccounts.length; i += BATCH_SIZE) {
+      const batch = adAccounts.slice(i, i + BATCH_SIZE);
+      const batchResults = await Promise.all(
+        batch.map((acc) => fetchFacebookCampaignInsightsForRange(acc, dateYmd, dateYmd))
+      );
+      for (const r of batchResults) {
+        if (r.ok) {
+          syncedAccounts++;
+          allCampaignItems.push(...r.items);
+        } else {
+          syncErrors++;
+        }
+      }
+    }
+  } else {
+    // Đọc từ DB hiện có (chủ yếu dùng cho xem trước nhanh)
+    const dbCampaigns = await db.campaign.findMany({
+      where: { adAccount: { ownerId: params.ownerId } },
+      include: { adAccount: { select: { id: true, fbAccountId: true, name: true, currency: true } } },
+    });
+    for (const c of dbCampaigns) {
+      allCampaignItems.push({
+        campaignId: c.id,
+        campaignName: c.name,
+        adAccountId: c.adAccountId,
+        fbAccountId: c.adAccount.fbAccountId || c.adAccountId,
+        adAccountName: c.adAccount.name,
+        currency: c.adAccount.currency || "VND",
+        spend: c.spend,
+        messagingConversations: c.messagingConversations || 0,
+        conversions: c.conversions,
+      });
+    }
+  }
+
+  const { items, unmatchedCampaigns } = aggregateCampaignsByServices(allCampaignItems, serviceRules);
+
+  if (params.dryRun) {
+    return {
+      ok: true,
+      ownerId: params.ownerId,
+      ownerName,
+      sheetTabName: config.sheetTabName,
+      dateYmd,
+      dateStr,
+      timeSlot: params.timeSlot,
+      syncedAccounts,
+      syncErrors,
+      items,
+      unmatchedCampaigns,
+    };
+  }
+
+  if (!config.webhookUrl || !config.webhookUrl.trim().startsWith("http")) {
+    return {
+      ok: false,
+      ownerId: params.ownerId,
+      ownerName,
+      sheetTabName: config.sheetTabName,
+      dateYmd,
+      dateStr,
+      timeSlot: params.timeSlot,
+      syncedAccounts,
+      syncErrors,
+      items,
+      unmatchedCampaigns,
+      error: "Thiếu đường link Apps Script Web App (Webhook URL).",
+    };
+  }
+
+  try {
+    const payload = {
+      secret: config.webhookSecret || "",
+      sheetTabName: config.sheetTabName,
+      appendIfMissing: config.appendIfMissing,
+      items: items.map((it) => ({
+        dateStr,
+        timeSlot: params.timeSlot,
+        serviceName: it.serviceName,
+        source: config.sourceLabel || "Facebook",
+        staffLabel: config.staffLabel || "",
+        msg: it.msg,
+        spend: it.spend,
+        purchases: it.purchases,
+      })),
+    };
+
+    const res = await fetch(config.webhookUrl.trim(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      redirect: "follow",
+    });
+
+    const text = await res.text();
+    let parsed: SheetPushResult["webhookResponse"];
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = {
+        ok: false,
+        error: `Apps Script trả về dữ liệu không phải JSON (HTTP ${res.status}). Hãy kiểm tra lại quyền triển khai Web App là "Bất kỳ ai (Anyone)".`,
+      };
+    }
+
+    const isSuccess = Boolean(parsed?.ok);
+    const summaryMsg = isSuccess
+      ? `Tab "${config.sheetTabName}" (${dateStr} - ${params.timeSlot}): cập nhật ${parsed?.updatedCount || 0} dòng, thêm mới ${parsed?.appendedCount || 0} dòng, không tìm thấy ${parsed?.notFoundCount || 0} dòng.`
+      : parsed?.error || `Lỗi gửi Google Sheet (HTTP ${res.status})`;
+
+    await db.sheetReportConfig.update({
+      where: { id: config.id },
+      data: {
+        lastSyncedAt: new Date(),
+        lastSyncStatus: isSuccess
+          ? (parsed?.notFoundCount || 0) > 0
+            ? "PARTIAL"
+            : "SUCCESS"
+          : "FAILED",
+        lastSyncMessage: summaryMsg,
+      },
+    });
+
+    await db.systemLog.create({
+      data: {
+        ownerId: params.ownerId,
+        action: `Đẩy Google Sheet (${params.timeSlot})`,
+        target: `${config.sheetTabName} • ${dateStr}`,
+        status: isSuccess ? "SUCCESS" : "FAILED",
+        message: summaryMsg,
+      },
+    });
+
+    return {
+      ok: isSuccess,
+      ownerId: params.ownerId,
+      ownerName,
+      sheetTabName: config.sheetTabName,
+      dateYmd,
+      dateStr,
+      timeSlot: params.timeSlot,
+      syncedAccounts,
+      syncErrors,
+      items,
+      unmatchedCampaigns,
+      webhookResponse: parsed,
+      error: isSuccess ? undefined : summaryMsg,
+    };
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "Lỗi kết nối Google Apps Script.";
+    await db.sheetReportConfig.update({
+      where: { id: config.id },
+      data: {
+        lastSyncedAt: new Date(),
+        lastSyncStatus: "FAILED",
+        lastSyncMessage: errMsg,
+      },
+    });
+    return {
+      ok: false,
+      ownerId: params.ownerId,
+      ownerName,
+      sheetTabName: config.sheetTabName,
+      dateYmd,
+      dateStr,
+      timeSlot: params.timeSlot,
+      syncedAccounts,
+      syncErrors,
+      items,
+      unmatchedCampaigns,
+      error: errMsg,
+    };
+  }
+}
+
+/**
+ * Chạy Cron đẩy báo cáo Google Sheet cho TẤT CẢ nhân sự đang bật cấu hình
+ */
+export async function runScheduledSheetReports(timeSlot: SheetTimeSlot, dateYmd?: string) {
+  const configs = await db.sheetReportConfig.findMany({
+    where: { enabled: true },
+    select: { ownerId: true },
+  });
+
+  const results: SheetPushResult[] = [];
+  for (const cfg of configs) {
+    const res = await pushSheetReportForOwner({
+      ownerId: cfg.ownerId,
+      timeSlot,
+      dateYmd,
+      syncFromFacebook: true,
+      dryRun: false,
+    });
+    results.push(res);
+  }
+
+  return {
+    success: true,
+    timeSlot,
+    totalConfigs: configs.length,
+    succeeded: results.filter((r) => r.ok).length,
+    failed: results.filter((r) => !r.ok).length,
+    results,
+  };
+}

@@ -50,7 +50,15 @@
   - Tự động khử trùng lặp chiến dịch trên chế độ xem tổng hợp toàn công ty của Admin (báo cáo & email cảnh báo CPA) để không bị cộng đúp chi tiêu khi nhiều nhân sự dùng chung BM.
   - Tự động nhận lại quyền sở hữu các tài khoản cũ (`ownerId: null`) khi kết nối lại qua OAuth hoặc Token.
 
-### 5. Dashboard, Lịch sử chỉ số & Trải nghiệm người dùng
+### 5. Báo cáo tự động Google Sheet theo khung giờ 17h & 24h (2026-12-04)
+- Thêm bảng `SheetReportConfig` trong [prisma/schema.prisma](prisma/schema.prisma) lưu cấu hình riêng cho từng nhân sự: Link Apps Script Web App, Tên Tab Sheet riêng, Cột `TÊN NV`, danh sách Dịch vụ ↔ Từ khóa tùy chỉnh ngay trên web.
+- Tạo trang `/sheet-reports` ([sheet-reports-client.tsx](components/sheet-reports/sheet-reports-client.tsx)) và bộ API (`/api/sheet-reports/config`, `/suggest`, `/push`, `/api/cron/sheet-report`):
+  - **Tự quét & Tạo từ khóa thông minh** ([lib/sheet-report.ts](lib/sheet-report.ts)): tự đọc tên chiến dịch Facebook của từng nhân sự để gợi ý danh sách Dịch vụ & Từ khóa khớp, đồng thời liệt kê các chiến dịch chưa khớp để bổ sung nhanh.
+  - **Mã Google Apps Script cài 1 lần** ([lib/google-apps-script-template.ts](lib/google-apps-script-template.ts)): tự nhận diện cột theo tiêu đề trên từng tab khác nhau, chỉ điền đúng 3 cột `MSG`, `Chi Phí`, `Lượt Mua`, giữ nguyên 100% công thức & dropdown của Sheet.
+  - **Xem trước & Điền bù ngày cũ** mà không làm ghi đè số liệu hôm nay trên Dashboard (`fetchFacebookCampaignInsightsForRange`).
+- Tạo lịch chạy tự động [.github/workflows/sheet-report.yml](.github/workflows/sheet-report.yml): **17:00 hàng ngày** (mốc `17h`, số hôm nay) và **00:05 ngày hôm sau** (mốc `24h`, chốt trọn vẹn số ngày hôm qua).
+
+### 6. Dashboard, Lịch sử chỉ số & Trải nghiệm người dùng
 - Sửa lỗi nút "Làm mới dữ liệu" trên Dashboard không còn reset DB.
 - Thêm bảng `CampaignSnapshot` và API `/api/analytics/snapshots` hỗ trợ bộ lọc biểu đồ lịch sử **`24 giờ` / `7 ngày` / `30 ngày`** cùng `% biến động so với hôm qua` tính từ dữ liệu thật.
 - Chuông thông báo tương tác trên Header ([header.tsx](components/shared/header.tsx)), hỗ trợ gửi Email cảnh báo khẩn cấp qua Resend ([lib/notifications.ts](lib/notifications.ts)).

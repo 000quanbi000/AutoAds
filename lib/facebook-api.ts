@@ -709,3 +709,107 @@ export async function updateFacebookCampaignBudget(
     return false;
   }
 }
+
+export interface CampaignInsightSnapshotItem {
+  campaignId: string;
+  campaignName: string;
+  adAccountId: string;
+  fbAccountId: string;
+  adAccountName: string;
+  currency: string;
+  spend: number;
+  messagingConversations: number;
+  conversions: number;
+}
+
+/**
+ * Lấy trực tiếp số liệu insights theo khung ngày (since..until) từ Facebook cho 1 tài khoản quảng cáo
+ * MÀ KHÔNG ghi đè số liệu hôm nay trong bảng Campaign (dùng cho đẩy báo cáo Google Sheet mốc 17h / 24h hoặc backfill ngày cũ).
+ */
+export async function fetchFacebookCampaignInsightsForRange(
+  adAccount: {
+    id: string;
+    fbAccountId: string | null;
+    name: string;
+    currency: string;
+    accessToken: string | null;
+  },
+  since: string,
+  until: string
+): Promise<{ ok: boolean; items: CampaignInsightSnapshotItem[]; error?: string }> {
+  if (!adAccount.fbAccountId || !adAccount.accessToken) {
+    return { ok: false, items: [], error: "Thiếu fbAccountId hoặc Access Token." };
+  }
+  const plainToken = decryptToken(adAccount.accessToken);
+  if (!plainToken) {
+    return { ok: false, items: [], error: "Không giải mã được Access Token." };
+  }
+
+  const fbAccountId = adAccount.fbAccountId.startsWith("act_")
+    ? adAccount.fbAccountId
+    : `act_${adAccount.fbAccountId}`;
+  const timeQuery = `time_range=${encodeURIComponent(JSON.stringify({ since, until }))}`;
+  const fields = "campaign_id,campaign_name,spend,actions";
+  const firstUrl =
+    `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
+    `?level=campaign&${timeQuery}&fields=${encodeURIComponent(fields)}&limit=500` +
+    `&access_token=${encodeURIComponent(plainToken)}`;
+
+  const firstRes = await fetchMetaJsonWithRetry(firstUrl);
+  if (!firstRes.ok) {
+    return {
+      ok: false,
+      items: [],
+      error: firstRes.data?.error?.message || `Meta API HTTP ${firstRes.status}`,
+    };
+  }
+
+  const rows: RawInsightRow[] = Array.isArray(firstRes.data?.data) ? [...firstRes.data.data] : [];
+  let nextUrl: string | null = firstRes.data?.paging?.next || null;
+  let guard = 0;
+  while (nextUrl && guard < 10) {
+    guard++;
+    const pageRes = await fetchMetaJsonWithRetry(nextUrl);
+    if (!pageRes.ok) break;
+    if (Array.isArray(pageRes.data?.data)) {
+      rows.push(...pageRes.data.data);
+    }
+    nextUrl = pageRes.data?.paging?.next || null;
+  }
+
+  const items: CampaignInsightSnapshotItem[] = [];
+  for (const row of rows) {
+    if (!row.campaign_id) continue;
+    const spend = parseFloat(row.spend || "0") || 0;
+    const actions = row.actions || [];
+    const messagingAction =
+      actions.find((a) => a.action_type === "onsite_conversion.messaging_conversation_started_7d") ||
+      actions.find((a) => a.action_type === "messaging_conversation_started_7d");
+    const messagingConversations = messagingAction
+      ? parseInt(messagingAction.value || "0", 10) || 0
+      : 0;
+
+    const purchaseAction =
+      actions.find((a) => a.action_type === "omni_purchase") ||
+      actions.find((a) => a.action_type === "purchase") ||
+      actions.find((a) => a.action_type === "offsite_conversion.fb_pixel_purchase") ||
+      actions.find((a) => a.action_type === "onsite_conversion.purchase");
+    const conversions = purchaseAction ? parseInt(purchaseAction.value || "0", 10) || 0 : 0;
+
+    if (spend > 0 || messagingConversations > 0 || conversions > 0) {
+      items.push({
+        campaignId: row.campaign_id,
+        campaignName: row.campaign_name || `Campaign ${row.campaign_id}`,
+        adAccountId: adAccount.id,
+        fbAccountId,
+        adAccountName: adAccount.name,
+        currency: adAccount.currency || "VND",
+        spend,
+        messagingConversations,
+        conversions,
+      });
+    }
+  }
+
+  return { ok: true, items };
+}

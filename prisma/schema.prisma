@@ -88,6 +88,7 @@ model User {
   alerts          SystemAlert[]
   logs            SystemLog[]
   alertRecipients AlertRecipient[]
+  sheetConfig     SheetReportConfig?
 
   @@map("users")
 }
@@ -324,4 +325,27 @@ model AlertRecipient {
 
   @@index([ownerId])
   @@map("alert_recipients")
+}
+
+// ── BẢNG CẤU HÌNH ĐẨY BÁO CÁO TỰ ĐỘNG LÊN GOOGLE SHEET THEO KHUNG GIỜ ──
+model SheetReportConfig {
+  id              String    @id @default(cuid())
+  ownerId         String    @unique
+  enabled         Boolean   @default(true)
+  webhookUrl      String    @db.Text
+  webhookSecret   String?
+  sheetTabName    String    // Tên Tab Google Sheet riêng của nhân sự (VD: "HÀ NỘI", "Quân")
+  staffLabel      String    @default("") // Giá trị cột "TÊN NV" (để trống nếu không cần khớp cột TÊN NV)
+  sourceLabel     String    @default("Facebook") // Giá trị cột "Nguồn"
+  appendIfMissing Boolean   @default(false) // Tự thêm dòng mới nếu chưa có dòng tạo sẵn
+  services        Json      // Array<{ serviceName: string; keywords: string[] }>
+  lastSyncedAt    DateTime?
+  lastSyncStatus  String?   // "SUCCESS" | "PARTIAL" | "FAILED"
+  lastSyncMessage String?   @db.Text
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@map("sheet_report_configs")
 }

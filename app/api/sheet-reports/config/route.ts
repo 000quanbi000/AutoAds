@@ -1,0 +1,135 @@
+import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { requireAuth, requireEditor, isAdminRole } from "@/lib/api-auth";
+import { parseServiceRules } from "@/lib/sheet-report";
+
+export async function GET(request: Request) {
+  try {
+    const { session, errorResponse } = await requireAuth();
+    if (errorResponse || !session) return errorResponse!;
+
+    const { searchParams } = new URL(request.url);
+    const requestedOwnerId = searchParams.get("ownerId");
+    const isAdmin = isAdminRole(session.user.role);
+    const targetOwnerId =
+      isAdmin && requestedOwnerId ? requestedOwnerId : session.user.id;
+
+    const config = await db.sheetReportConfig.findUnique({
+      where: { ownerId: targetOwnerId },
+    });
+
+    // Nếu là Admin, trả thêm danh sách tất cả nhân sự để dễ chuyển qua lại cấu hình từng tab
+    const staffList = isAdmin
+      ? await db.user.findMany({
+          where: { active: true },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            sheetConfig: {
+              select: {
+                enabled: true,
+                sheetTabName: true,
+                lastSyncedAt: true,
+                lastSyncStatus: true,
+              },
+            },
+          },
+          orderBy: { createdAt: "asc" },
+        })
+      : [];
+
+    return NextResponse.json({
+      targetOwnerId,
+      isAdmin,
+      config: config
+        ? {
+            ...config,
+            services: parseServiceRules(config.services),
+          }
+        : null,
+      staffList,
+    });
+  } catch (error) {
+    console.error("[Sheet Config GET] Lỗi:", error);
+    return NextResponse.json(
+      { error: "Không thể tải cấu hình Google Sheet." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
+
+    const body = await request.json();
+    const isAdmin = isAdminRole(session.user.role);
+    const targetOwnerId =
+      isAdmin && body.ownerId ? String(body.ownerId) : session.user.id;
+
+    const webhookUrl = String(body.webhookUrl || "").trim();
+    const webhookSecret = body.webhookSecret ? String(body.webhookSecret).trim() : null;
+    const sheetTabName = String(body.sheetTabName || "").trim();
+    const staffLabel = String(body.staffLabel || "").trim();
+    const sourceLabel = String(body.sourceLabel || "Facebook").trim() || "Facebook";
+    const enabled = body.enabled !== false;
+    const appendIfMissing = Boolean(body.appendIfMissing);
+    const services = parseServiceRules(body.services);
+
+    if (!sheetTabName) {
+      return NextResponse.json(
+        { error: "Vui lòng nhập Tên Tab Google Sheet (ví dụ: HÀ NỘI, Quân...)." },
+        { status: 400 }
+      );
+    }
+
+    if (webhookUrl && !webhookUrl.startsWith("https://")) {
+      return NextResponse.json(
+        { error: "Đường link Apps Script Web App phải bắt đầu bằng https://." },
+        { status: 400 }
+      );
+    }
+
+    const saved = await db.sheetReportConfig.upsert({
+      where: { ownerId: targetOwnerId },
+      create: {
+        ownerId: targetOwnerId,
+        enabled,
+        webhookUrl,
+        webhookSecret,
+        sheetTabName,
+        staffLabel,
+        sourceLabel,
+        appendIfMissing,
+        services: services as unknown as object,
+      },
+      update: {
+        enabled,
+        webhookUrl,
+        webhookSecret,
+        sheetTabName,
+        staffLabel,
+        sourceLabel,
+        appendIfMissing,
+        services: services as unknown as object,
+      },
+    });
+
+    return NextResponse.json({
+      success: true,
+      config: {
+        ...saved,
+        services: parseServiceRules(saved.services),
+      },
+    });
+  } catch (error) {
+    console.error("[Sheet Config POST] Lỗi:", error);
+    return NextResponse.json(
+      { error: "Không thể lưu cấu hình Google Sheet." },
+      { status: 500 }
+    );
+  }
+}

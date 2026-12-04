@@ -6,6 +6,7 @@
     "schedules": "Schedules",
     "budgets": "Budgets",
     "reports": "Reports",
+    "sheetReports": "Google Sheet Reports",
     "alerts": "Alerts",
     "logs": "System Logs",
     "users": "Users",

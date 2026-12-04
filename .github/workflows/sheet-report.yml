@@ -1,0 +1,47 @@
+name: AutoAds Google Sheet Report (17h & 00:05 VN)
+
+on:
+  schedule:
+    # 10:00 UTC = 17:00 giờ Việt Nam (mốc 17h - lấy dữ liệu hôm nay)
+    - cron: "0 10 * * *"
+    # 17:05 UTC = 00:05 giờ Việt Nam ngày hôm sau (mốc 24h - chốt trọn vẹn dữ liệu hôm qua)
+    - cron: "5 17 * * *"
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "Khung giờ cần đẩy (17h hoặc 24h)"
+        required: true
+        default: "17h"
+        type: choice
+        options:
+          - "17h"
+          - "24h"
+
+jobs:
+  push-google-sheet:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine time slot and trigger AutoAds Sheet Report
+        env:
+          APP_URL: ${{ secrets.AUTOADS_APP_URL || 'https://auto-ads-xlfd.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          INPUT_SLOT: ${{ github.event.inputs.slot }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "ERROR: Missing CRON_SECRET in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          SLOT="17h"
+          if [ -n "$INPUT_SLOT" ]; then
+            SLOT="$INPUT_SLOT"
+          elif [ "$EVENT_SCHEDULE" = "5 17 * * *" ]; then
+            SLOT="24h"
+          fi
+
+          echo "Triggering AutoAds Google Sheet Report for slot=$SLOT..."
+          curl -fsS --max-time 65 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/sheet-report?slot=$SLOT"
+          echo ""
