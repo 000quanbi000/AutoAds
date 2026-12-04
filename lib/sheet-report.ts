@@ -273,10 +273,14 @@ export async function suggestServicesForOwner(
   unmatchedCampaigns: string[];
   totalCampaignsScanned: number;
 }> {
+  const owner = await db.user.findUnique({
+    where: { id: ownerId },
+    select: { role: true },
+  });
+  const isAdmin = owner?.role === "ADMIN";
+
   const campaigns = await db.campaign.findMany({
-    where: {
-      adAccount: { ownerId },
-    },
+    where: isAdmin ? {} : { adAccount: { ownerId } },
     select: {
       id: true,
       name: true,
@@ -433,7 +437,8 @@ export function aggregateCampaignsByServices(
 }
 
 /**
- * Quét trực tiếp số liệu insights 1 ngày từ Facebook cho toàn bộ TKQC của 1 ownerId (dùng chung cho nhiều hồ sơ nhân sự để tránh quét lặp)
+ * Quét trực tiếp số liệu insights 1 ngày từ Facebook cho toàn bộ TKQC của 1 ownerId
+ * (Nếu là ADMIN: tự động quét toàn bộ TKQC đã kết nối của cả công ty, khử trùng lặp theo fbAccountId để không quét đúp)
  */
 export async function fetchOwnerFacebookInsightsForDate(
   ownerId: string,
@@ -442,27 +447,52 @@ export async function fetchOwnerFacebookInsightsForDate(
   items: CampaignInsightSnapshotItem[];
   syncedAccounts: number;
   syncErrors: number;
+  totalAccounts: number;
+  firstError?: string;
 }> {
-  const adAccounts = await db.adAccount.findMany({
+  const owner = await db.user.findUnique({
+    where: { id: ownerId },
+    select: { role: true },
+  });
+  const isAdmin = owner?.role === "ADMIN";
+
+  const rawAccounts = await db.adAccount.findMany({
     where: {
-      ownerId,
+      ...(isAdmin ? {} : { ownerId }),
       fbAccountId: { not: null },
       accessToken: { not: null },
     },
     select: {
       id: true,
+      ownerId: true,
       fbAccountId: true,
       name: true,
       currency: true,
       accessToken: true,
+      updatedAt: true,
     },
+    orderBy: { updatedAt: "desc" },
   });
+
+  // Khử trùng lặp theo fbAccountId (ưu tiên bản ghi thuộc chính ownerId hoặc cập nhật mới nhất)
+  const dedupMap = new Map<string, (typeof rawAccounts)[number]>();
+  for (const acc of rawAccounts) {
+    const key = (acc.fbAccountId || acc.id).replace(/^act_/, "");
+    const existing = dedupMap.get(key);
+    if (!existing) {
+      dedupMap.set(key, acc);
+    } else if (acc.ownerId === ownerId && existing.ownerId !== ownerId) {
+      dedupMap.set(key, acc);
+    }
+  }
+  const adAccounts = Array.from(dedupMap.values());
 
   const items: CampaignInsightSnapshotItem[] = [];
   let syncedAccounts = 0;
   let syncErrors = 0;
+  let firstError: string | undefined;
 
-  const BATCH_SIZE = 3;
+  const BATCH_SIZE = 4;
   for (let i = 0; i < adAccounts.length; i += BATCH_SIZE) {
     const batch = adAccounts.slice(i, i + BATCH_SIZE);
     const batchResults = await Promise.all(
@@ -474,11 +504,18 @@ export async function fetchOwnerFacebookInsightsForDate(
         items.push(...r.items);
       } else {
         syncErrors++;
+        if (!firstError && r.error) firstError = r.error;
       }
     }
   }
 
-  return { items, syncedAccounts, syncErrors };
+  return {
+    items,
+    syncedAccounts,
+    syncErrors,
+    totalAccounts: adAccounts.length,
+    firstError,
+  };
 }
 
 /**
@@ -492,7 +529,12 @@ export async function pushSheetReportForConfig(params: {
   dryRun?: boolean;
   pushToSheet?: boolean;
   prefetchedCampaigns?: CampaignInsightSnapshotItem[];
-  prefetchedSyncStats?: { syncedAccounts: number; syncErrors: number };
+  prefetchedSyncStats?: {
+    syncedAccounts: number;
+    syncErrors: number;
+    totalAccounts?: number;
+    firstError?: string;
+  };
 }): Promise<SheetPushResult> {
   const config = await db.sheetReportConfig.findUnique({
     where: { id: params.configId },
@@ -552,6 +594,8 @@ export async function pushSheetReportForConfig(params: {
   const syncFromFacebook = params.syncFromFacebook !== false;
   let syncedAccounts = params.prefetchedSyncStats?.syncedAccounts ?? 0;
   let syncErrors = params.prefetchedSyncStats?.syncErrors ?? 0;
+  let totalAccounts = params.prefetchedSyncStats?.totalAccounts ?? syncedAccounts + syncErrors;
+  let firstError = params.prefetchedSyncStats?.firstError;
   let allCampaignItems: CampaignInsightSnapshotItem[] = [];
 
   if (params.prefetchedCampaigns) {
@@ -561,9 +605,16 @@ export async function pushSheetReportForConfig(params: {
     allCampaignItems = fetched.items;
     syncedAccounts = fetched.syncedAccounts;
     syncErrors = fetched.syncErrors;
+    totalAccounts = fetched.totalAccounts;
+    firstError = fetched.firstError;
   } else {
+    const owner = await db.user.findUnique({
+      where: { id: config.ownerId },
+      select: { role: true },
+    });
+    const isAdmin = owner?.role === "ADMIN";
     const dbCampaigns = await db.campaign.findMany({
-      where: { adAccount: { ownerId: config.ownerId } },
+      where: isAdmin ? {} : { adAccount: { ownerId: config.ownerId } },
       include: { adAccount: { select: { id: true, fbAccountId: true, name: true, currency: true } } },
     });
     for (const c of dbCampaigns) {
@@ -579,6 +630,33 @@ export async function pushSheetReportForConfig(params: {
         conversions: c.conversions,
       });
     }
+  }
+
+  // Không ghi đè số 0đ vào bảng nếu quá trình quét Facebook thất bại 100% (tránh mất số do Rate Limit hoặc Token hết hạn)
+  if ((syncFromFacebook || params.prefetchedCampaigns) && syncedAccounts === 0) {
+    const reason =
+      totalAccounts === 0
+        ? "Chưa tìm thấy tài khoản quảng cáo Facebook nào có Token hợp lệ. Hãy vào Cài đặt kết nối lại Facebook."
+        : `Không thể lấy số liệu từ Facebook (0/${totalAccounts} TKQC thành công${
+            firstError ? ` — Lỗi Meta: ${firstError}` : ""
+          }). Hãy đợi 1 phút rồi thử lại hoặc kết nối lại Facebook ở trang Cài đặt.`;
+    return {
+      ok: false,
+      configId: config.id,
+      profileName: config.profileName,
+      ownerId: config.ownerId,
+      ownerName,
+      sheetTabName: config.sheetTabName,
+      branchFilter: config.branchFilter,
+      dateYmd,
+      dateStr,
+      timeSlot: params.timeSlot,
+      syncedAccounts,
+      syncErrors,
+      items: [],
+      unmatchedCampaigns: [],
+      error: reason,
+    };
   }
 
   // Lọc chiến dịch theo từ khóa tên nhân sự (staffKeywords) và cơ sở (branchFilter: ALL / HN / HCM)
@@ -938,6 +1016,8 @@ export async function runScheduledSheetReports(
         prefetchedSyncStats: {
           syncedAccounts: fetched.syncedAccounts,
           syncErrors: fetched.syncErrors,
+          totalAccounts: fetched.totalAccounts,
+          firstError: fetched.firstError,
         },
       });
       results.push(res);
