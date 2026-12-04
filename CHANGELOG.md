@@ -58,6 +58,11 @@
   - **Tự quét & Tạo từ khóa thông minh** ([lib/sheet-report.ts](lib/sheet-report.ts)): tự đọc tên chiến dịch Facebook của từng nhân sự để gợi ý danh sách Dịch vụ & Từ khóa khớp.
   - **Đẩy sang Google Sheet tùy chọn** bằng mã Apps Script cài 1 lần ([lib/google-apps-script-template.ts](lib/google-apps-script-template.ts)), chỉ điền đúng 3 cột `MSG`, `Chi Phí`, `Lượt Mua`, giữ nguyên công thức & dropdown.
 - Tạo lịch chạy tự động [.github/workflows/sheet-report.yml](.github/workflows/sheet-report.yml): **17:00 hàng ngày** (mốc `17h`, số hôm nay) và **00:05 ngày hôm sau** (mốc `24h`, chốt trọn vẹn số ngày hôm qua).
+- **Tối ưu hiệu năng & chống trùng lặp (2026-12-04):**
+  - Chống cộng đúp chiến dịch vào 2 dịch vụ khi từ khóa chồng lấn (VD: `Mí` vs `Mắt`) trong cả [branch-reports-tab.tsx](components/reports/branch-reports-tab.tsx) và [lib/sheet-report.ts](lib/sheet-report.ts).
+  - Admin tự động quét toàn bộ TKQC đã kết nối của công ty (khử trùng lặp `fbAccountId`, tốc độ 8 TK/lượt, 1 lần quét duy nhất cho mọi hồ sơ) và không ghi đè `0 đ` khi Meta API lỗi.
+  - Cập nhật [scripts/vercel-db-push.mjs](scripts/vercel-db-push.mjs) thêm `--accept-data-loss` để đồng bộ schema Prisma mượt trên NeonDB.
+- **Trạng thái cuối phiên 2026-12-04:** Đã triển khai và kiểm thử thành công trên Production (`https://auto-ads-xlfd.vercel.app/reports`) đủ 3 tab (**Chi tiết chiến dịch**, **Báo cáo khung giờ 17h/24h & Google Sheet**, **Báo cáo theo Cơ sở HN/HCM**), chạy đồng bộ Google Apps Script thực tế thành công cho các hồ sơ nhân sự (`QuânHN`, `TuấnAnhHN`, `Nam98HN`) với chỉ số **Lượt bắt đầu thanh toán (BĐTT)** đổ thẳng vào cột `Lượt Mua` trên Sheet.
 
 ### 6. Dashboard, Lịch sử chỉ số & Trải nghiệm người dùng
 - Sửa lỗi nút "Làm mới dữ liệu" trên Dashboard không còn reset DB.
@@ -65,7 +70,7 @@
 - Chuông thông báo tương tác trên Header ([header.tsx](components/shared/header.tsx)), hỗ trợ gửi Email cảnh báo khẩn cấp qua Resend ([lib/notifications.ts](lib/notifications.ts)).
 - Dọn sạch các component thừa từ template cũ và cập nhật Breadcrumb/Sidebar chuẩn tiếng Việt.
 
-### 6. Giám sát CPA cao & Đốt tiền không ra đơn tự động mỗi 30 phút → Gmail (2026-12-03)
+### 7. Giám sát CPA cao & Chi tiêu cao chưa có BĐTT tự động mỗi 30 phút → Gmail (2026-12-03, cập nhật 2026-12-04)
 - Tạo [lib/cpa-monitor.ts](lib/cpa-monitor.ts) và API [app/api/cron/cpa-monitor/route.ts](app/api/cron/cpa-monitor/route.ts):
   - Tự động đồng bộ số liệu hôm nay từ Facebook và quét 2 ngưỡng cảnh báo:
     - **CPA quá cao:** `> 700.000 đ / lượt mua` (tùy chỉnh qua `ALERT_HIGH_CPA_VND`).
