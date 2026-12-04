@@ -398,16 +398,19 @@ export default function SheetReportsClient() {
     }
   }
 
+  const inputClass =
+    "w-full rounded-xl border border-slate-700 bg-slate-950/90 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20";
+
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-6 pb-12 text-slate-100">
       {/* Header & Lịch chạy tự động */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2.5 text-2xl font-bold text-slate-900">
-            <FileSpreadsheet className="h-7 w-7 text-emerald-600" />
+          <h1 className="flex items-center gap-2.5 text-2xl font-bold text-white">
+            <FileSpreadsheet className="h-7 w-7 text-emerald-400" />
             Báo cáo tự động Google Sheet
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-slate-400">
             Tự động lọc chi tiêu, tin nhắn (MSG), lượt mua theo từng dịch vụ của mỗi nhân sự và điền thẳng vào đúng tab Google Sheet.
           </p>
         </div>
@@ -415,7 +418,7 @@ export default function SheetReportsClient() {
         <button
           type="button"
           onClick={() => setShowScriptGuide((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100"
+          className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
         >
           <Code2 className="h-4 w-4" />
           Mã Google Apps Script (Cài 1 lần)
@@ -425,25 +428,25 @@ export default function SheetReportsClient() {
 
       {/* Banner lịch chạy tự động */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-          <div className="rounded-lg bg-emerald-600 p-2 text-white">
+        <div className="flex items-start gap-3 rounded-2xl border border-emerald-800/50 bg-emerald-950/30 p-4">
+          <div className="rounded-xl bg-emerald-600/90 p-2.5 text-white shadow-lg shadow-emerald-900/40">
             <Clock className="h-4 w-4" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-emerald-950">Mốc 17h — Chạy tự động lúc 17:00 hàng ngày</p>
-            <p className="mt-0.5 text-xs text-emerald-800">
-              Lấy số liệu <strong>hôm nay</strong> từ Facebook Ads, lọc theo từ khóa dịch vụ và điền vào dòng khung giờ <strong>17h</strong>.
+            <p className="text-sm font-semibold text-emerald-200">Mốc 17h — Chạy tự động lúc 17:00 hàng ngày</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-emerald-300/80">
+              Lấy số liệu <strong className="text-white">hôm nay</strong> từ Facebook Ads, lọc theo từ khóa dịch vụ và điền vào dòng khung giờ <strong className="text-white">17h</strong>.
             </p>
           </div>
         </div>
-        <div className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4">
-          <div className="rounded-lg bg-blue-600 p-2 text-white">
+        <div className="flex items-start gap-3 rounded-2xl border border-blue-800/50 bg-blue-950/30 p-4">
+          <div className="rounded-xl bg-blue-600/90 p-2.5 text-white shadow-lg shadow-blue-900/40">
             <Clock className="h-4 w-4" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-blue-950">Mốc 24h — Chạy tự động lúc 00:05 ngày hôm sau</p>
-            <p className="mt-0.5 text-xs text-blue-800">
-              Chốt trọn vẹn 100% số liệu <strong>ngày hôm qua</strong> (không hụt phút cuối) và điền vào dòng khung giờ <strong>24h</strong>.
+            <p className="text-sm font-semibold text-blue-200">Mốc 24h — Chạy tự động lúc 00:05 ngày hôm sau</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-blue-300/80">
+              Chốt trọn vẹn 100% số liệu <strong className="text-white">ngày hôm qua</strong> (không hụt phút cuối) và điền vào dòng khung giờ <strong className="text-white">24h</strong>.
             </p>
           </div>
         </div>
@@ -451,30 +454,44 @@ export default function SheetReportsClient() {
 
       {/* Hướng dẫn & Copy mã Apps Script */}
       {showScriptGuide && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="rounded-2xl border border-slate-800 bg-[#1e293b]/70 p-5 shadow-xl backdrop-blur-md">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-bold text-white">
                 Hướng dẫn kết nối Google Sheet bằng Apps Script (Miễn phí 100%, cài 1 lần dùng chung mọi tab)
               </h2>
-              <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-slate-600">
-                <li>Mở file Google Sheet báo cáo của công ty → chọn <strong>Tiện ích mở rộng (Extensions) → Apps Script</strong>.</li>
-                <li>Xóa hết code mặc định, bấm nút <strong>Copy mã Apps Script</strong> bên phải rồi dán vào và bấm lưu (Ctrl+S).</li>
-                <li>Bấm <strong>Triển khai (Deploy) → Tùy chọn triển khai mới → Ứng dụng web (Web app)</strong>.</li>
-                <li>Chọn <em>Thực thi dưới dạng:</em> <strong>Tôi (Me)</strong> và <em>Ai có quyền truy cập:</em> <strong>Bất kỳ ai (Anyone)</strong> → bấm Triển khai → Copy đường link <code>https://script.google.com/macros/s/.../exec</code> dán vào ô bên dưới.</li>
+              <ol className="mt-2.5 list-decimal space-y-1.5 pl-5 text-sm text-slate-300">
+                <li>
+                  Mở file Google Sheet báo cáo của công ty → chọn{" "}
+                  <strong className="text-white">Tiện ích mở rộng (Extensions) → Apps Script</strong>.
+                </li>
+                <li>
+                  Xóa hết code mặc định, bấm nút <strong className="text-white">Copy mã Apps Script</strong> bên phải rồi dán vào và bấm lưu (Ctrl+S).
+                </li>
+                <li>
+                  Bấm <strong className="text-white">Triển khai (Deploy) → Tùy chọn triển khai mới → Ứng dụng web (Web app)</strong>.
+                </li>
+                <li>
+                  Chọn <em>Thực thi dưới dạng:</em> <strong className="text-white">Tôi (Me)</strong> và <em>Ai có quyền truy cập:</em>{" "}
+                  <strong className="text-white">Bất kỳ ai (Anyone)</strong> → bấm Triển khai → Copy đường link{" "}
+                  <code className="rounded bg-slate-900 px-1.5 py-0.5 text-xs text-emerald-300">
+                    https://script.google.com/macros/s/.../exec
+                  </code>{" "}
+                  dán vào ô bên dưới.
+                </li>
               </ol>
             </div>
             <button
               type="button"
               onClick={handleCopyScript}
-              className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800"
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-900/30 transition hover:bg-emerald-500"
             >
-              {copiedScript ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+              {copiedScript ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               {copiedScript ? "Đã copy mã!" : "Copy mã Apps Script"}
             </button>
           </div>
 
-          <pre className="mt-4 max-h-64 overflow-auto rounded-lg bg-slate-950 p-4 text-xs text-slate-200">
+          <pre className="mt-4 max-h-64 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs leading-relaxed text-slate-300">
             <code>{GOOGLE_APPS_SCRIPT_CODE}</code>
           </pre>
         </div>
@@ -484,16 +501,16 @@ export default function SheetReportsClient() {
       {notice && (
         <div
           className={cn(
-            "flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm",
+            "flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm leading-relaxed",
             notice.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : "border-red-200 bg-red-50 text-red-900"
+              ? "border-emerald-800 bg-emerald-950/50 text-emerald-200"
+              : "border-rose-800 bg-rose-950/50 text-rose-200"
           )}
         >
           {notice.type === "success" ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
           ) : (
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
           )}
           <span>{notice.text}</span>
         </div>
@@ -501,9 +518,9 @@ export default function SheetReportsClient() {
 
       {/* Bộ chọn nhân sự (Chỉ hiển thị cho Admin) */}
       {isAdmin && staffList.length > 0 && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-800">
-            <Users className="h-4 w-4 text-indigo-600" />
+        <div className="rounded-2xl border border-slate-800 bg-[#1e293b]/60 p-4 backdrop-blur-md">
+          <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
+            <Users className="h-4 w-4 text-blue-400" />
             Chọn nhân sự để cấu hình Tab Sheet & Dịch vụ riêng:
           </div>
           <div className="flex flex-wrap gap-2">
@@ -516,22 +533,22 @@ export default function SheetReportsClient() {
                   type="button"
                   onClick={() => loadConfig(st.id)}
                   className={cn(
-                    "flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition",
+                    "flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition",
                     active
-                      ? "border-indigo-600 bg-indigo-600 text-white shadow-sm"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                      ? "border-blue-500 bg-blue-600 text-white shadow-lg shadow-blue-900/40"
+                      : "border-slate-700 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:bg-slate-800 hover:text-white"
                   )}
                 >
                   <span>{st.name || st.email}</span>
                   {configured && (
                     <span
                       className={cn(
-                        "rounded-full px-2 py-0.5 text-[11px]",
+                        "rounded-full px-2 py-0.5 text-[11px] font-medium",
                         active
                           ? "bg-white/20 text-white"
                           : st.sheetConfig?.enabled
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-slate-200 text-slate-600"
+                          ? "bg-emerald-500/15 text-emerald-300"
+                          : "bg-slate-700 text-slate-300"
                       )}
                     >
                       Tab: {st.sheetConfig?.sheetTabName}
@@ -545,8 +562,8 @@ export default function SheetReportsClient() {
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white py-16 text-slate-500">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+        <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-[#1e293b]/60 py-16 text-slate-400">
+          <Loader2 className="mr-2 h-5 w-5 animate-spin text-blue-400" />
           Đang tải cấu hình Google Sheet...
         </div>
       ) : (
@@ -554,17 +571,17 @@ export default function SheetReportsClient() {
           {/* Cột trái: Cấu hình Tab Sheet + Dịch vụ & Từ khóa */}
           <div className="space-y-6 lg:col-span-7">
             {/* Card 1: Thông tin Tab Sheet */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-900">
+            <div className="rounded-2xl border border-slate-800 bg-[#1e293b]/60 p-5 shadow-lg backdrop-blur-md">
+              <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3.5">
+                <h2 className="text-base font-bold text-white">
                   1. Cấu hình Tab Google Sheet của nhân sự
                 </h2>
-                <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-900/70 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-600">
                   <input
                     type="checkbox"
                     checked={enabled}
                     onChange={(e) => setEnabled(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                    className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-emerald-500 focus:ring-emerald-500"
                   />
                   Bật chạy tự động
                 </label>
@@ -572,7 +589,7 @@ export default function SheetReportsClient() {
 
               <div className="space-y-4">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
                     Link Apps Script Web App (URL)
                   </label>
                   <input
@@ -580,28 +597,28 @@ export default function SheetReportsClient() {
                     value={webhookUrl}
                     onChange={(e) => setWebhookUrl(e.target.value)}
                     placeholder="https://script.google.com/macros/s/AKfycb.../exec"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                    className={inputClass}
                   />
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1.5 text-xs text-slate-400">
                     Nếu tất cả nhân sự nằm chung 1 file Google Sheet (khác tab), dùng chung cùng 1 link URL này.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                      Tên Tab Sheet *
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
+                      Tên Tab Sheet <span className="text-rose-400">*</span>
                     </label>
                     <input
                       type="text"
                       value={sheetTabName}
                       onChange={(e) => setSheetTabName(e.target.value)}
                       placeholder="VD: HÀ NỘI, Quân..."
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
                       Tên ở cột TÊN NV
                     </label>
                     <input
@@ -609,11 +626,11 @@ export default function SheetReportsClient() {
                       value={staffLabel}
                       onChange={(e) => setStaffLabel(e.target.value)}
                       placeholder="VD: Quân (để trống nếu tab riêng)"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
                       Giá trị cột Nguồn
                     </label>
                     <input
@@ -621,18 +638,18 @@ export default function SheetReportsClient() {
                       value={sourceLabel}
                       onChange={(e) => setSourceLabel(e.target.value)}
                       placeholder="Facebook"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+                <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300">
                     <input
                       type="checkbox"
                       checked={appendIfMissing}
                       onChange={(e) => setAppendIfMissing(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-blue-500"
                     />
                     Tự thêm dòng mới cuối bảng nếu chưa tạo sẵn dòng ngày/khung giờ đó
                   </label>
@@ -642,22 +659,22 @@ export default function SheetReportsClient() {
                     value={webhookSecret}
                     onChange={(e) => setWebhookSecret(e.target.value)}
                     placeholder="Mã bảo mật (tùy chọn)"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs sm:w-48"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/90 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none sm:w-48"
                   />
                 </div>
 
                 {lastSyncInfo?.at && (
-                  <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                    <strong>Lần đẩy gần nhất:</strong>{" "}
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-xs text-slate-300">
+                    <strong className="text-slate-200">Lần đẩy gần nhất:</strong>{" "}
                     {new Date(lastSyncInfo.at).toLocaleString("vi-VN")} —{" "}
                     <span
                       className={cn(
                         "font-semibold",
                         lastSyncInfo.status === "SUCCESS"
-                          ? "text-emerald-700"
+                          ? "text-emerald-400"
                           : lastSyncInfo.status === "PARTIAL"
-                          ? "text-amber-700"
-                          : "text-red-700"
+                          ? "text-amber-400"
+                          : "text-rose-400"
                       )}
                     >
                       {lastSyncInfo.status}
@@ -669,14 +686,15 @@ export default function SheetReportsClient() {
             </div>
 
             {/* Card 2: Danh sách Dịch vụ & Từ khóa */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="rounded-2xl border border-slate-800 bg-[#1e293b]/60 p-5 shadow-lg backdrop-blur-md">
+              <div className="mb-4 flex flex-col gap-3 border-b border-slate-800 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h2 className="text-base font-semibold text-slate-900">
+                  <h2 className="text-base font-bold text-white">
                     2. Danh sách Dịch vụ (Nội dung) & Từ khóa lọc tên chiến dịch
                   </h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Tên dịch vụ phải khớp cột <strong>Nội dung</strong> trên Sheet. Từ khóa không phân biệt dấu/hoa thường, cách nhau bằng dấu phẩy <code>,</code>.
+                  <p className="mt-1 text-xs text-slate-400">
+                    Tên dịch vụ phải khớp cột <strong className="text-slate-200">Nội dung</strong> trên Sheet. Từ khóa không phân biệt dấu/hoa thường, cách nhau bằng dấu phẩy{" "}
+                    <code className="rounded bg-slate-900 px-1 text-slate-200">,</code>.
                   </p>
                 </div>
 
@@ -684,7 +702,7 @@ export default function SheetReportsClient() {
                   type="button"
                   onClick={handleAutoSuggest}
                   disabled={suggesting}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-semibold text-purple-700 transition hover:bg-purple-100 disabled:opacity-60"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/15 px-3.5 py-2 text-xs font-semibold text-purple-200 transition hover:bg-purple-500/25 disabled:opacity-60"
                 >
                   {suggesting ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -695,19 +713,26 @@ export default function SheetReportsClient() {
                 </button>
               </div>
 
+              {/* Tiêu đề cột cho rõ ràng */}
+              <div className="mb-2 hidden grid-cols-12 gap-2 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:grid">
+                <div className="col-span-4">Tên dịch vụ (cột Nội dung)</div>
+                <div className="col-span-7">Từ khóa lọc tên chiến dịch</div>
+                <div className="col-span-1 text-right">Xóa</div>
+              </div>
+
               <div className="space-y-2.5">
                 {services.map((row, idx) => (
                   <div
                     key={idx}
-                    className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-12 sm:items-center"
+                    className="grid grid-cols-1 gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-2.5 sm:grid-cols-12 sm:items-center"
                   >
                     <div className="sm:col-span-4">
                       <input
                         type="text"
                         value={row.serviceName}
                         onChange={(e) => handleUpdateService(idx, "serviceName", e.target.value)}
-                        placeholder="Tên dịch vụ (VD: Ngực)"
-                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium focus:border-indigo-500 focus:outline-none"
+                        placeholder="VD: Ngực"
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-2 text-sm font-semibold text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
                       />
                     </div>
                     <div className="sm:col-span-7">
@@ -715,8 +740,8 @@ export default function SheetReportsClient() {
                         type="text"
                         value={row.keywordsText}
                         onChange={(e) => handleUpdateService(idx, "keywordsText", e.target.value)}
-                        placeholder="Từ khóa cách nhau dấu phẩy (VD: nguc, nang nguc, sa tre)"
-                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+                        placeholder="VD: nguc, nang nguc, sa tre"
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
                       />
                     </div>
                     <div className="flex justify-end sm:col-span-1">
@@ -724,7 +749,7 @@ export default function SheetReportsClient() {
                         type="button"
                         onClick={() => handleRemoveService(idx)}
                         title="Xóa dịch vụ"
-                        className="rounded-md p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                        className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -734,11 +759,11 @@ export default function SheetReportsClient() {
               </div>
 
               {unmatchedSuggestNames.length > 0 && (
-                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <div className="mt-3 rounded-xl border border-amber-800/60 bg-amber-950/40 p-3.5 text-xs text-amber-200">
                   <p className="font-semibold">
                     Các chiến dịch chưa nhận diện tự động ({unmatchedSuggestNames.length}) — bạn có thể thêm dịch vụ/từ khóa riêng ở trên:
                   </p>
-                  <ul className="mt-1.5 max-h-28 list-disc space-y-0.5 overflow-auto pl-4 text-amber-800">
+                  <ul className="mt-1.5 max-h-28 list-disc space-y-0.5 overflow-auto pl-4 text-amber-300/90">
                     {unmatchedSuggestNames.map((n, i) => (
                       <li key={i}>{n}</li>
                     ))}
@@ -746,11 +771,11 @@ export default function SheetReportsClient() {
                 </div>
               )}
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
                 <button
                   type="button"
                   onClick={handleAddService}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
                 >
                   <Plus className="h-4 w-4" />
                   Thêm dịch vụ
@@ -760,7 +785,7 @@ export default function SheetReportsClient() {
                   type="button"
                   onClick={handleSaveConfig}
                   disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-900/40 transition hover:bg-blue-500 disabled:opacity-60"
                 >
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                   Lưu cấu hình
@@ -771,32 +796,32 @@ export default function SheetReportsClient() {
 
           {/* Cột phải: Xem trước số liệu & Đẩy tay / Điền bù ngày cũ */}
           <div className="space-y-6 lg:col-span-5">
-            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-slate-900">
+            <div className="rounded-2xl border border-slate-800 bg-[#1e293b]/60 p-5 shadow-lg backdrop-blur-md">
+              <h2 className="text-base font-bold text-white">
                 3. Xem trước & Đẩy sang Google Sheet ngay
               </h2>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs leading-relaxed text-slate-400">
                 Dùng để kiểm tra số liệu trước hoặc điền bù bất kỳ ngày cũ nào (không làm ảnh hưởng số liệu hôm nay trên Dashboard).
               </p>
 
-              <div className="mt-4 grid grid-cols-2 gap-3">
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
                     Khung giờ
                   </label>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
                     {(["17h", "24h"] as const).map((slot) => (
                       <button
                         key={slot}
                         type="button"
                         onClick={() => handleSlotChange(slot)}
                         className={cn(
-                          "rounded-lg border py-2 text-sm font-semibold transition",
+                          "rounded-xl border py-2.5 text-sm font-bold transition",
                           timeSlot === slot
                             ? slot === "17h"
-                              ? "border-emerald-600 bg-emerald-600 text-white"
-                              : "border-blue-600 bg-blue-600 text-white"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                              ? "border-emerald-500 bg-emerald-600 text-white shadow-lg shadow-emerald-900/40"
+                              : "border-blue-500 bg-blue-600 text-white shadow-lg shadow-blue-900/40"
+                            : "border-slate-700 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-white"
                         )}
                       >
                         {slot}
@@ -806,14 +831,14 @@ export default function SheetReportsClient() {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
                     Ngày báo cáo
                   </label>
                   <input
                     type="date"
                     value={dateYmd}
                     onChange={(e) => setDateYmd(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                    className={cn(inputClass, "[color-scheme:dark]")}
                   />
                 </div>
               </div>
@@ -823,7 +848,7 @@ export default function SheetReportsClient() {
                   type="button"
                   onClick={() => handleRunPush(true)}
                   disabled={runningPreview || runningPush}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-60"
                 >
                   {runningPreview ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -837,7 +862,7 @@ export default function SheetReportsClient() {
                   type="button"
                   onClick={() => handleRunPush(false)}
                   disabled={runningPreview || runningPush}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-900/40 transition hover:bg-emerald-500 disabled:opacity-60"
                 >
                   {runningPush ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -850,55 +875,55 @@ export default function SheetReportsClient() {
 
               {/* Kết quả xem trước / kết quả đẩy */}
               {pushResult && (
-                <div className="mt-5 space-y-4 border-t border-slate-100 pt-4">
-                  <div className="flex items-center justify-between text-xs text-slate-600">
+                <div className="mt-5 space-y-4 border-t border-slate-800 pt-4">
+                  <div className="flex items-center justify-between text-xs text-slate-300">
                     <span>
-                      Tab: <strong>{pushResult.sheetTabName}</strong> • {pushResult.dateStr} ({pushResult.timeSlot})
+                      Tab: <strong className="text-white">{pushResult.sheetTabName}</strong> • {pushResult.dateStr} ({pushResult.timeSlot})
                     </span>
                     <span>
-                      Đã quét <strong>{pushResult.syncedAccounts}</strong> TKQC
+                      Đã quét <strong className="text-white">{pushResult.syncedAccounts}</strong> TKQC
                     </span>
                   </div>
 
-                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                  <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/60">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-slate-600">
+                      <thead className="bg-slate-900/90 text-slate-300">
                         <tr>
-                          <th className="px-3 py-2 font-semibold">Nội dung</th>
-                          <th className="px-2 py-2 text-right font-semibold">MSG</th>
-                          <th className="px-2 py-2 text-right font-semibold">Chi Phí</th>
-                          <th className="px-2 py-2 text-right font-semibold">Lượt Mua</th>
-                          <th className="px-2 py-2 text-right font-semibold">Trạng thái</th>
+                          <th className="px-3 py-2.5 font-semibold">Nội dung</th>
+                          <th className="px-2 py-2.5 text-right font-semibold">MSG</th>
+                          <th className="px-2 py-2.5 text-right font-semibold">Chi Phí</th>
+                          <th className="px-2 py-2.5 text-right font-semibold">Lượt Mua</th>
+                          <th className="px-2 py-2.5 text-right font-semibold">Trạng thái</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-slate-800/80">
                         {pushResult.items.map((item) => {
                           const rowRes = pushResult.webhookResponse?.results?.find(
                             (r) => r.serviceName === item.serviceName
                           );
                           return (
-                            <tr key={item.serviceName} className="hover:bg-slate-50/70">
-                              <td className="px-3 py-2 font-medium text-slate-900">
+                            <tr key={item.serviceName} className="hover:bg-slate-900/60">
+                              <td className="px-3 py-2.5 font-semibold text-white">
                                 <div>{item.serviceName}</div>
                                 <div className="text-[11px] font-normal text-slate-400">
                                   {item.matchedCampaignCount} chiến dịch
                                 </div>
                               </td>
-                              <td className="px-2 py-2 text-right font-medium">{item.msg}</td>
-                              <td className="px-2 py-2 text-right font-semibold text-slate-900">
+                              <td className="px-2 py-2.5 text-right font-medium text-slate-200">{item.msg}</td>
+                              <td className="px-2 py-2.5 text-right font-semibold text-white">
                                 {formatVnd(item.spend)}
                               </td>
-                              <td className="px-2 py-2 text-right font-medium text-emerald-700">
+                              <td className="px-2 py-2.5 text-right font-semibold text-emerald-400">
                                 {item.purchases}
                               </td>
-                              <td className="px-2 py-2 text-right">
+                              <td className="px-2 py-2.5 text-right">
                                 {rowRes ? (
                                   <span
                                     className={cn(
-                                      "inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold",
+                                      "inline-block rounded-md px-2 py-0.5 text-[10px] font-semibold",
                                       rowRes.status === "UPDATED" || rowRes.status === "APPENDED"
-                                        ? "bg-emerald-100 text-emerald-700"
-                                        : "bg-amber-100 text-amber-800"
+                                        ? "bg-emerald-500/20 text-emerald-300"
+                                        : "bg-amber-500/20 text-amber-300"
                                     )}
                                     title={rowRes.message}
                                   >
@@ -920,15 +945,15 @@ export default function SheetReportsClient() {
                   </div>
 
                   {pushResult.unmatchedCampaigns.length > 0 && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">
-                      <p className="font-semibold text-amber-900">
+                    <div className="rounded-xl border border-amber-800/60 bg-amber-950/40 p-3.5 text-xs">
+                      <p className="font-semibold text-amber-200">
                         ⚠️ Có {pushResult.unmatchedCampaigns.length} chiến dịch có chi tiêu nhưng chưa khớp từ khóa dịch vụ nào:
                       </p>
-                      <ul className="mt-1.5 max-h-36 space-y-1 overflow-auto text-amber-800">
+                      <ul className="mt-1.5 max-h-36 space-y-1 overflow-auto text-amber-300/90">
                         {pushResult.unmatchedCampaigns.map((c, idx) => (
                           <li key={idx} className="flex items-center justify-between gap-2">
                             <span className="truncate">{c.name}</span>
-                            <span className="shrink-0 font-semibold">{formatVnd(c.spend)}</span>
+                            <span className="shrink-0 font-semibold text-amber-100">{formatVnd(c.spend)}</span>
                           </li>
                         ))}
                       </ul>
