@@ -13,6 +13,7 @@ const ROUTE_LABELS: Record<string, string> = {
   schedules: "Lịch trình",
   budgets: "Ngân sách",
   reports: "Báo cáo",
+  "sheet-reports": "Báo cáo Google Sheet",
   alerts: "Cảnh báo",
   logs: "Nhật ký hệ thống",
   users: "Người dùng",
