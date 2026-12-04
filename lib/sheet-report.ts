@@ -492,7 +492,7 @@ export async function fetchOwnerFacebookInsightsForDate(
   let syncErrors = 0;
   let firstError: string | undefined;
 
-  const BATCH_SIZE = 4;
+  const BATCH_SIZE = 8;
   for (let i = 0; i < adAccounts.length; i += BATCH_SIZE) {
     const batch = adAccounts.slice(i, i + BATCH_SIZE);
     const batchResults = await Promise.all(
@@ -989,39 +989,67 @@ export async function runScheduledSheetReports(
       enabled: true,
       ...(options?.ownerId ? { ownerId: options.ownerId } : {}),
     },
+    include: {
+      owner: { select: { role: true } },
+    },
     orderBy: { createdAt: "asc" },
-    select: { id: true, ownerId: true },
   });
 
-  // Gom nhóm theo ownerId để mỗi chủ tài khoản chỉ quét Facebook 1 lần duy nhất
-  const byOwner = new Map<string, string[]>();
-  for (const cfg of configs) {
-    const list = byOwner.get(cfg.ownerId) || [];
-    list.push(cfg.id);
-    byOwner.set(cfg.ownerId, list);
-  }
+  // Nếu có bất kỳ hồ sơ nào thuộc ADMIN -> chỉ quét toàn bộ TKQC công ty 1 LẦN DUY NHẤT cho tất cả
+  const adminConfig = configs.find((c) => c.owner?.role === "ADMIN");
+  const sharedCompanyFetch = adminConfig
+    ? await fetchOwnerFacebookInsightsForDate(adminConfig.ownerId, resolvedDateYmd)
+    : null;
+
+  const ownerFetchCache = new Map<
+    string,
+    Awaited<ReturnType<typeof fetchOwnerFacebookInsightsForDate>>
+  >();
 
   const results: SheetPushResult[] = [];
-  for (const [ownerId, configIds] of byOwner.entries()) {
-    const fetched = await fetchOwnerFacebookInsightsForDate(ownerId, resolvedDateYmd);
-    for (const configId of configIds) {
-      const res = await pushSheetReportForConfig({
-        configId,
-        timeSlot,
-        dateYmd: resolvedDateYmd,
-        syncFromFacebook: false,
-        dryRun: false,
-        pushToSheet: options?.pushToSheet !== false,
-        prefetchedCampaigns: fetched.items,
-        prefetchedSyncStats: {
-          syncedAccounts: fetched.syncedAccounts,
-          syncErrors: fetched.syncErrors,
-          totalAccounts: fetched.totalAccounts,
-          firstError: fetched.firstError,
-        },
-      });
-      results.push(res);
+  for (const cfg of configs) {
+    let fetched = sharedCompanyFetch;
+    if (!fetched || cfg.owner?.role !== "ADMIN") {
+      // Nếu là hồ sơ của USER (không phải ADMIN) thì lọc lại từ sharedCompanyFetch theo ownerId hoặc quét riêng
+      if (sharedCompanyFetch && cfg.owner?.role !== "ADMIN") {
+        const userAccounts = await db.adAccount.findMany({
+          where: { ownerId: cfg.ownerId },
+          select: { fbAccountId: true, id: true },
+        });
+        const allowedFbIds = new Set(
+          userAccounts.map((a) => (a.fbAccountId || a.id).replace(/^act_/, ""))
+        );
+        fetched = {
+          ...sharedCompanyFetch,
+          items: sharedCompanyFetch.items.filter((it) =>
+            allowedFbIds.has((it.fbAccountId || it.adAccountId).replace(/^act_/, ""))
+          ),
+        };
+      } else {
+        fetched = ownerFetchCache.get(cfg.ownerId) || null;
+        if (!fetched) {
+          fetched = await fetchOwnerFacebookInsightsForDate(cfg.ownerId, resolvedDateYmd);
+          ownerFetchCache.set(cfg.ownerId, fetched);
+        }
+      }
     }
+
+    const res = await pushSheetReportForConfig({
+      configId: cfg.id,
+      timeSlot,
+      dateYmd: resolvedDateYmd,
+      syncFromFacebook: false,
+      dryRun: false,
+      pushToSheet: options?.pushToSheet !== false,
+      prefetchedCampaigns: fetched.items,
+      prefetchedSyncStats: {
+        syncedAccounts: fetched.syncedAccounts,
+        syncErrors: fetched.syncErrors,
+        totalAccounts: fetched.totalAccounts,
+        firstError: fetched.firstError,
+      },
+    });
+    results.push(res);
   }
 
   return {

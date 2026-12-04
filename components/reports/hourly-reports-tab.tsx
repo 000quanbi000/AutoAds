@@ -441,7 +441,22 @@ export default function HourlyReportsTab() {
           pushToSheet,
         }),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let data: any = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        setNotice({
+          type: "error",
+          text:
+            res.status === 504
+              ? "Máy chủ quét Facebook quá thời gian chờ (504). Hãy bấm thử lại sau vài giây."
+              : `Máy chủ trả về lỗi HTTP ${res.status}. Hãy thử lại sau vài giây.`,
+        });
+        loadEntries();
+        return;
+      }
 
       if (isRunAll) {
         const allUnmatched: Array<{ name: string; spend: number; msg: number; purchases: number }> = [];
