@@ -372,8 +372,8 @@ export default function ReportsClient() {
       "Tổng chi tiêu (VND)",
       "Lượt bắt đầu trò chuyện qua tin nhắn",
       "Chi phí / Tin nhắn (VND)",
-      "Lượt mua",
-      "Chi phí / Lượt mua (VND)",
+      "Bắt đầu thanh toán",
+      "Chi phí / BĐTT (VND)",
       "Hiển thị",
       "Lượt click",
     ];
@@ -440,7 +440,7 @@ export default function ReportsClient() {
           <div>
             <h1 className="text-xl font-bold">Báo cáo quảng cáo theo dịch vụ</h1>
             <p className="text-xs text-slate-400">
-              Đối chiếu Tổng chi tiêu, Lượt bắt đầu trò chuyện qua tin nhắn và Lượt mua
+              Đối chiếu Tổng chi tiêu, Lượt bắt đầu trò chuyện qua tin nhắn và Lượt bắt đầu thanh toán
             </p>
           </div>
         </div>
@@ -713,7 +713,7 @@ export default function ReportsClient() {
             {/* Lượt mua */}
             <div className="bg-[#1e293b]/50 backdrop-blur-md rounded-2xl border border-slate-800 p-5 print:bg-gray-100 print:border-gray-300">
               <div className="flex items-center justify-between mb-2">
-                <p className="text-xs text-slate-400 font-medium print:text-gray-600">Lượt mua</p>
+                <p className="text-xs text-slate-400 font-medium print:text-gray-600">Bắt đầu thanh toán</p>
                 <div className="p-1.5 rounded-lg bg-emerald-950/60 text-emerald-400 print:hidden">
                   <ShoppingBag className="w-4 h-4" />
                 </div>
@@ -722,7 +722,7 @@ export default function ReportsClient() {
                 {totalPurchases.toLocaleString("vi-VN")}
               </h3>
               <p className="text-[10px] text-slate-400 mt-1 tabular-nums">
-                Chi phí / lượt mua:{" "}
+                Chi phí / BĐTT:{" "}
                 <strong className="text-slate-200 print:text-gray-900">
                   {costPerPurchase > 0 ? `${costPerPurchase.toLocaleString("vi-VN")} đ` : "—"}
                 </strong>
@@ -882,8 +882,8 @@ export default function ReportsClient() {
                     <th className="px-3 py-3 text-right">Tổng chi tiêu</th>
                     <th className="px-3 py-3 text-right">Bắt đầu trò chuyện</th>
                     <th className="px-3 py-3 text-right">Chi phí / Tin nhắn</th>
-                    <th className="px-3 py-3 text-right">Lượt mua</th>
-                    <th className="px-3 py-3 text-right">Chi phí / Lượt mua</th>
+                    <th className="px-3 py-3 text-right">Bắt đầu thanh toán</th>
+                    <th className="px-3 py-3 text-right">Chi phí / BĐTT</th>
                     <th className="px-3 py-3 text-right">Clicks</th>
                   </tr>
                 </thead>

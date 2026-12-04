@@ -38,7 +38,7 @@
   - Đồng bộ chia lô (**3 tài khoản/lượt**, có tự động **retry** khi đụng Meta Rate Limit, quét đủ 100% tài khoản bao gồm cả `UNSETTLED` / `IN_GRACE_PERIOD` / `DISABLED`) kèm **thanh tiến độ realtime**.
 
 ### 4. Báo cáo Quảng cáo theo Dịch vụ (`/reports`)
-- Thêm cột `messagingConversations` vào Database lấy chuẩn **Lượt bắt đầu trò chuyện qua tin nhắn** (`onsite_conversion.messaging_conversation_started_7d`) và **Lượt mua** (`omni_purchase` / `purchase` / `fb_pixel_purchase`).
+- Thêm cột `messagingConversations` vào Database lấy chuẩn **Lượt bắt đầu trò chuyện qua tin nhắn** (`onsite_conversion.messaging_conversation_started_7d`) và chuyển chỉ số chuyển đổi toàn hệ thống sang **Lượt bắt đầu thanh toán (BĐTT)** (`omni_initiated_checkout` / `initiate_checkout` / `fb_pixel_initiate_checkout`), vẫn đổ tự động vào cột `Lượt Mua` trên Google Sheet (2026-12-04).
 - **Thanh lọc mạnh mẽ** ([reports-client.tsx](components/reports/reports-client.tsx)):
   - Lọc theo **từ khóa dịch vụ** (không phân biệt dấu tiếng Việt, hỗ trợ nhiều từ khóa cách nhau bằng dấu phẩy `,`).
   - Lọc theo **Nhân sự** (cho Admin), **Tài khoản quảng cáo (BM)**, **Trạng thái**, **Chỉ hiện chiến dịch có chi tiêu**.

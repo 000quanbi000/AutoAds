@@ -430,19 +430,22 @@ export async function syncFacebookCampaignsDetailed(
         ? parseInt(messagingAction.value || "0", 10) || 0
         : 0;
 
-      const purchaseAction =
-        actions.find((a) => a.action_type === "omni_purchase") ||
-        actions.find((a) => a.action_type === "purchase") ||
-        actions.find((a) => a.action_type === "offsite_conversion.fb_pixel_purchase") ||
-        actions.find((a) => a.action_type === "onsite_conversion.purchase");
-      const conversions = purchaseAction ? parseInt(purchaseAction.value || "0", 10) || 0 : 0;
+      const checkoutAction =
+        actions.find((a) => a.action_type === "omni_initiated_checkout") ||
+        actions.find((a) => a.action_type === "initiate_checkout") ||
+        actions.find((a) => a.action_type === "offsite_conversion.fb_pixel_initiate_checkout") ||
+        actions.find((a) => a.action_type === "onsite_conversion.initiate_checkout") ||
+        actions.find((a) => a.action_type === "app_custom_event.fb_mobile_initiated_checkout");
+      const conversions = checkoutAction ? parseInt(checkoutAction.value || "0", 10) || 0 : 0;
 
       const actionValues = row.action_values || [];
       const purchaseValueEntry =
+        actionValues.find((a) => a.action_type === "omni_initiated_checkout") ||
+        actionValues.find((a) => a.action_type === "initiate_checkout") ||
+        actionValues.find((a) => a.action_type === "offsite_conversion.fb_pixel_initiate_checkout") ||
+        actionValues.find((a) => a.action_type === "onsite_conversion.initiate_checkout") ||
         actionValues.find((a) => a.action_type === "omni_purchase") ||
-        actionValues.find((a) => a.action_type === "purchase") ||
-        actionValues.find((a) => a.action_type === "offsite_conversion.fb_pixel_purchase") ||
-        actionValues.find((a) => a.action_type === "onsite_conversion.purchase");
+        actionValues.find((a) => a.action_type === "purchase");
       const revenue = purchaseValueEntry?.value
         ? parseFloat(purchaseValueEntry.value)
         : conversions * fallbackOrderValue;
@@ -789,12 +792,13 @@ export async function fetchFacebookCampaignInsightsForRange(
       ? parseInt(messagingAction.value || "0", 10) || 0
       : 0;
 
-    const purchaseAction =
-      actions.find((a) => a.action_type === "omni_purchase") ||
-      actions.find((a) => a.action_type === "purchase") ||
-      actions.find((a) => a.action_type === "offsite_conversion.fb_pixel_purchase") ||
-      actions.find((a) => a.action_type === "onsite_conversion.purchase");
-    const conversions = purchaseAction ? parseInt(purchaseAction.value || "0", 10) || 0 : 0;
+    const checkoutAction =
+      actions.find((a) => a.action_type === "omni_initiated_checkout") ||
+      actions.find((a) => a.action_type === "initiate_checkout") ||
+      actions.find((a) => a.action_type === "offsite_conversion.fb_pixel_initiate_checkout") ||
+      actions.find((a) => a.action_type === "onsite_conversion.initiate_checkout") ||
+      actions.find((a) => a.action_type === "app_custom_event.fb_mobile_initiated_checkout");
+    const conversions = checkoutAction ? parseInt(checkoutAction.value || "0", 10) || 0 : 0;
 
     if (spend > 0 || messagingConversations > 0 || conversions > 0) {
       items.push({

@@ -467,8 +467,8 @@ export default function HourlyReportsTab() {
       "MSG",
       "Chi Phí",
       "CP/MSG",
-      "Lượt Mua",
-      "CP/Lượt Mua",
+      "Bắt đầu thanh toán",
+      "CP/BĐTT",
       "TÊN NV",
       "Trạng thái Google Sheet",
     ];
@@ -1032,8 +1032,8 @@ export default function HourlyReportsTab() {
                 <th className="px-3 py-3 text-right font-semibold">MSG</th>
                 <th className="px-3 py-3 text-right font-semibold">Chi Phí</th>
                 <th className="px-3 py-3 text-right font-semibold">CP/MSG</th>
-                <th className="px-3 py-3 text-right font-semibold">Lượt Mua</th>
-                <th className="px-3 py-3 text-right font-semibold">CP/Lượt Mua</th>
+                <th className="px-3 py-3 text-right font-semibold" title="Tự động điền vào cột Lượt Mua trên Google Sheet">BĐTT</th>
+                <th className="px-3 py-3 text-right font-semibold">CP/BĐTT</th>
                 <th className="px-3 py-3 font-semibold">TÊN NV</th>
                 <th className="px-3 py-3 text-right font-semibold">Google Sheet</th>
               </tr>

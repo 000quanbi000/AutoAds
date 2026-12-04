@@ -231,14 +231,14 @@ export async function sendCpaMonitorEmail(
 
   return dispatchEmail({
     recipients,
-    subject: `🚨 [AutoAds] Cảnh báo ${violations.length} chiến dịch CPA cao / Chi tiêu cao chưa có lượt mua (${nowStr})`,
+    subject: `🚨 [AutoAds] Cảnh báo ${violations.length} chiến dịch CPA cao / Chi tiêu cao chưa có BĐTT (${nowStr})`,
     html: `
       <div style="font-family:Arial,sans-serif;max-width:760px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #fecaca;border-radius:14px;">
         <h2 style="color:#dc2626;margin:0 0 8px;">🚨 Cảnh báo hiệu suất quảng cáo — AutoAds Facebook</h2>
         <p style="color:#334155;font-size:13px;margin:0 0 16px;">
           Thời điểm quét: <strong>${nowStr}</strong> · Ngưỡng cảnh báo:
-          <strong>CPA &gt; ${thresholds.highCpaVnd.toLocaleString("vi-VN")} đ/lượt mua</strong> hoặc
-          <strong>Chi tiêu &gt; ${thresholds.noPurchaseSpendVnd.toLocaleString("vi-VN")} đ &amp; 0 lượt mua</strong>.
+          <strong>CPA &gt; ${thresholds.highCpaVnd.toLocaleString("vi-VN")} đ/lượt BĐTT</strong> hoặc
+          <strong>Chi tiêu &gt; ${thresholds.noPurchaseSpendVnd.toLocaleString("vi-VN")} đ &amp; 0 lượt BĐTT</strong>.
         </p>
 
         <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
@@ -248,7 +248,7 @@ export async function sendCpaMonitorEmail(
               <th style="padding:10px 8px;text-align:center;">Lý do</th>
               <th style="padding:10px 8px;text-align:right;">Chi tiêu hôm nay</th>
               <th style="padding:10px 8px;text-align:right;">Tin nhắn</th>
-              <th style="padding:10px 8px;text-align:right;">Lượt mua</th>
+              <th style="padding:10px 8px;text-align:right;">BĐTT</th>
               <th style="padding:10px 8px;text-align:right;">CPA</th>
             </tr>
           </thead>

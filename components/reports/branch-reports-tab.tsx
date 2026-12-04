@@ -430,8 +430,8 @@ export default function BranchReportsTab() {
       "MSG",
       "Chi Phí",
       "CP/MSG",
-      "Lượt Mua",
-      "CP/Lượt Mua",
+      "Bắt đầu thanh toán",
+      "CP/BĐTT",
     ];
     const rows = serviceRows.map((r) => [
       r.branchLabel,
@@ -707,7 +707,7 @@ export default function BranchReportsTab() {
             </span>
             <span className="inline-flex items-center gap-1">
               <ShoppingBag className="h-3.5 w-3.5 text-emerald-400" />
-              <strong>{branchTotals.HN.purchases}</strong> Lượt mua
+              <strong>{branchTotals.HN.purchases}</strong> BĐTT
             </span>
           </div>
         </div>
@@ -739,7 +739,7 @@ export default function BranchReportsTab() {
             </span>
             <span className="inline-flex items-center gap-1">
               <ShoppingBag className="h-3.5 w-3.5 text-emerald-400" />
-              <strong>{branchTotals.HCM.purchases}</strong> Lượt mua
+              <strong>{branchTotals.HCM.purchases}</strong> BĐTT
             </span>
           </div>
         </div>
@@ -769,7 +769,7 @@ export default function BranchReportsTab() {
               <strong>{branchTotals.OTHER.msg}</strong> MSG
             </span>
             <span>
-              <strong>{branchTotals.OTHER.purchases}</strong> Lượt mua
+              <strong>{branchTotals.OTHER.purchases}</strong> BĐTT
             </span>
           </div>
         </div>
@@ -798,8 +798,8 @@ export default function BranchReportsTab() {
                 <th className="px-3 py-3 text-right font-semibold">MSG</th>
                 <th className="px-3 py-3 text-right font-semibold">Chi Phí</th>
                 <th className="px-3 py-3 text-right font-semibold">CP/MSG</th>
-                <th className="px-3 py-3 text-right font-semibold">Lượt Mua</th>
-                <th className="px-3 py-3 text-right font-semibold">CP/Lượt Mua</th>
+                <th className="px-3 py-3 text-right font-semibold">BĐTT</th>
+                <th className="px-3 py-3 text-right font-semibold">CP/BĐTT</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
@@ -907,7 +907,7 @@ export default function BranchReportsTab() {
                                       </span>
                                       <span className="font-bold text-white">{formatVnd(c.spend)}</span>
                                       <span className="text-emerald-400">
-                                        Mua: <strong>{c.conversions || 0}</strong>
+                                        BĐTT: <strong>{c.conversions || 0}</strong>
                                       </span>
                                     </div>
                                   </div>

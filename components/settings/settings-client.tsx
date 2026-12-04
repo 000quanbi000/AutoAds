@@ -746,7 +746,7 @@ export default function SettingsClient({
             </div>
             <div>
               <h2 className="font-bold text-sm text-white">
-                Giám sát CPA cao &amp; Chi tiêu chưa có lượt mua (Mỗi 30 phút → Gmail)
+                Giám sát CPA cao &amp; Chi tiêu chưa có BĐTT (Mỗi 30 phút → Gmail)
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
                 Tự động quét toàn bộ chiến dịch có chi tiêu hôm nay và gửi email cảnh báo
@@ -775,7 +775,7 @@ export default function SettingsClient({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <div className="p-3.5 bg-[#0f172a]/70 border border-slate-800 rounded-xl space-y-1.5">
             <label className="text-slate-400 font-semibold block">
-              Ngưỡng 1: CPA quá cao (VNĐ / lượt mua)
+              Ngưỡng 1: CPA quá cao (VNĐ / lượt BĐTT)
             </label>
             <input
               type="number"
@@ -784,13 +784,13 @@ export default function SettingsClient({
               className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm font-bold text-amber-400 focus:outline-none focus:border-blue-500"
             />
             <p className="text-[10px] text-slate-500">
-              Mặc định: {monitorConfig.highCpaVnd.toLocaleString("vi-VN")} đ/lượt mua (biến `ALERT_HIGH_CPA_VND`)
+              Mặc định: {monitorConfig.highCpaVnd.toLocaleString("vi-VN")} đ/lượt BĐTT (biến `ALERT_HIGH_CPA_VND`)
             </p>
           </div>
 
           <div className="p-3.5 bg-[#0f172a]/70 border border-slate-800 rounded-xl space-y-1.5">
             <label className="text-slate-400 font-semibold block">
-              Ngưỡng 2: Chi tiêu quá cao mà 0 lượt mua (VNĐ)
+              Ngưỡng 2: Chi tiêu quá cao mà 0 lượt BĐTT (VNĐ)
             </label>
             <input
               type="number"
@@ -799,7 +799,7 @@ export default function SettingsClient({
               className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm font-bold text-rose-400 focus:outline-none focus:border-blue-500"
             />
             <p className="text-[10px] text-slate-500">
-              Mặc định: {monitorConfig.noPurchaseSpendVnd.toLocaleString("vi-VN")} đ &amp; 0 lượt mua (`ALERT_NO_PURCHASE_SPEND_VND`)
+              Mặc định: {monitorConfig.noPurchaseSpendVnd.toLocaleString("vi-VN")} đ &amp; 0 lượt BĐTT (`ALERT_NO_PURCHASE_SPEND_VND`)
             </p>
           </div>
         </div>

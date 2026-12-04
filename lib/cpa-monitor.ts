@@ -84,7 +84,11 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
           createdAt: { gte: cooldownSince },
           campaignId: { not: null },
           title: {
-            in: ["CPA quá cao", "Chi tiêu cao chưa có lượt mua"],
+            in: [
+              "CPA quá cao",
+              "Chi tiêu cao chưa có lượt mua",
+              "Chi tiêu cao chưa có BĐTT",
+            ],
           },
         },
         select: { campaignId: true, title: true },
@@ -112,9 +116,9 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
     const cpaInVnd = isUsd ? camp.cpa * DEFAULT_USD_TO_VND : camp.cpa;
     const unit = isUsd ? " USD" : " đ";
 
-    // Điều kiện 1: Tiêu quá nhiều (> 800,000 đ) mà KHÔNG có lượt mua (conversions === 0)
+    // Điều kiện 1: Tiêu quá nhiều (> 800,000 đ) mà KHÔNG có lượt bắt đầu thanh toán (conversions === 0)
     if (camp.conversions === 0 && spendInVnd > noPurchaseSpendVnd) {
-      const alertTitle = "Chi tiêu cao chưa có lượt mua";
+      const alertTitle = "Chi tiêu cao chưa có BĐTT";
       const key = `${camp.id}:${alertTitle}`;
       if (!alertedKeys.has(key)) {
         candidateViolations.push({
@@ -130,7 +134,7 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
             messagingConversations: camp.messagingConversations || 0,
             cpa: 0,
             reason: "NO_PURCHASE_HIGH_SPEND",
-            reasonLabel: `Tiêu > ${Math.round(noPurchaseSpendVnd / 1000)}k · 0 đơn`,
+            reasonLabel: `Tiêu > ${Math.round(noPurchaseSpendVnd / 1000)}k · 0 BĐTT`,
           },
           alert: {
             ownerId: camp.adAccount.ownerId,
@@ -138,7 +142,7 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
             title: alertTitle,
             message: `Chiến dịch "${camp.name}" (${camp.adAccount.name}) đã tiêu ${Math.round(
               camp.spend
-            ).toLocaleString("vi-VN")}${unit} hôm nay nhưng chưa có lượt mua nào (Tin nhắn: ${
+            ).toLocaleString("vi-VN")}${unit} hôm nay nhưng chưa có lượt bắt đầu thanh toán nào (Tin nhắn: ${
               camp.messagingConversations || 0
             }).`,
             campaignId: camp.id,
@@ -166,7 +170,7 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
             messagingConversations: camp.messagingConversations || 0,
             cpa: camp.cpa,
             reason: "HIGH_CPA",
-            reasonLabel: `CPA > ${Math.round(highCpaVnd / 1000)}k/đơn`,
+            reasonLabel: `CPA > ${Math.round(highCpaVnd / 1000)}k/BĐTT`,
           },
           alert: {
             ownerId: camp.adAccount.ownerId,
@@ -174,9 +178,9 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
             title: alertTitle,
             message: `Chiến dịch "${camp.name}" (${camp.adAccount.name}) có CPA ${Math.round(
               camp.cpa
-            ).toLocaleString("vi-VN")}${unit}/lượt mua (Chi tiêu: ${Math.round(
+            ).toLocaleString("vi-VN")}${unit}/lượt BĐTT (Chi tiêu: ${Math.round(
               camp.spend
-            ).toLocaleString("vi-VN")}${unit}, Lượt mua: ${camp.conversions}).`,
+            ).toLocaleString("vi-VN")}${unit}, Bắt đầu thanh toán: ${camp.conversions}).`,
             campaignId: camp.id,
           },
         });
