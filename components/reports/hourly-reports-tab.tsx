@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { GOOGLE_APPS_SCRIPT_CODE } from "@/lib/google-apps-script-template";
 import HourlyExecutiveView from "@/components/reports/hourly-executive-view";
+import DateRangePicker from "@/components/ui/date-range-picker";
 import { cn } from "@/lib/utils";
 
 interface ServiceRow {
@@ -1208,18 +1209,13 @@ export default function HourlyReportsTab() {
               <option value="HCM">TP.HCM (TC2)</option>
             </select>
 
-            <input
-              type="date"
-              value={filterSince}
-              onChange={(e) => setFilterSince(e.target.value)}
-              className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white [color-scheme:dark]"
-            />
-            <span className="text-xs text-slate-500">→</span>
-            <input
-              type="date"
-              value={filterUntil}
-              onChange={(e) => setFilterUntil(e.target.value)}
-              className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white [color-scheme:dark]"
+            <DateRangePicker
+              since={filterSince}
+              until={filterUntil}
+              onChange={(s, e) => {
+                setFilterSince(s);
+                setFilterUntil(e);
+              }}
             />
           </div>
         )}
@@ -1308,18 +1304,13 @@ export default function HourlyReportsTab() {
               ))}
             </select>
 
-            <input
-              type="date"
-              value={filterSince}
-              onChange={(e) => setFilterSince(e.target.value)}
-              className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white [color-scheme:dark]"
-            />
-            <span className="text-xs text-slate-500">→</span>
-            <input
-              type="date"
-              value={filterUntil}
-              onChange={(e) => setFilterUntil(e.target.value)}
-              className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white [color-scheme:dark]"
+            <DateRangePicker
+              since={filterSince}
+              until={filterUntil}
+              onChange={(s, e) => {
+                setFilterSince(s);
+                setFilterUntil(e);
+              }}
             />
 
             <button
