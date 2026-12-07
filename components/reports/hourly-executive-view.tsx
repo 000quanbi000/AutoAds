@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
-import { Printer, Download, BarChart2, Users } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Printer, Download, BarChart2, Users, Send, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface HourlySummaryEntry {
@@ -63,6 +63,7 @@ export default function HourlyExecutiveView({
   entries,
   selectedSlot,
   onChangeSlot,
+  branchCode,
   branchLabel,
   sinceYmd,
   untilYmd,
@@ -70,10 +71,40 @@ export default function HourlyExecutiveView({
   entries: HourlySummaryEntry[];
   selectedSlot: "17h" | "24h";
   onChangeSlot: (slot: "17h" | "24h") => void;
+  branchCode: string;
   branchLabel: string;
   sinceYmd: string;
   untilYmd: string;
 }) {
+  const [sendingTg, setSendingTg] = useState(false);
+  const [tgNotice, setTgNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  async function handleSendImageToTelegram() {
+    setSendingTg(true);
+    setTgNotice(null);
+    try {
+      const res = await fetch("/api/telegram/send-report-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          timeSlot: selectedSlot,
+          sinceYmd,
+          untilYmd,
+          branch: branchCode,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setTgNotice({ type: "error", text: data.error || "Không gửi được ảnh về Telegram." });
+      } else {
+        setTgNotice({ type: "success", text: data.message || "Đã gửi ảnh báo cáo về Telegram!" });
+      }
+    } catch {
+      setTgNotice({ type: "error", text: "Lỗi kết nối khi gửi ảnh báo cáo về Telegram." });
+    } finally {
+      setSendingTg(false);
+    }
+  }
   // Chỉ lấy đúng khung giờ đang chọn (17h HOẶC 24h) để không bao giờ cộng đúp 17h + 24h trong cùng 1 ngày
   const slotEntries = useMemo(
     () => entries.filter((e) => e.timeSlot === selectedSlot),
@@ -247,6 +278,20 @@ export default function HourlyExecutiveView({
 
           <button
             type="button"
+            onClick={handleSendImageToTelegram}
+            disabled={sendingTg || totalByService.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-sky-900/30 transition hover:bg-sky-500 disabled:opacity-50"
+          >
+            {sendingTg ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Send className="h-3.5 w-3.5" />
+            )}
+            Gửi ảnh về Telegram
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportSummaryCsv}
             disabled={totalByService.length === 0}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50"
@@ -265,6 +310,24 @@ export default function HourlyExecutiveView({
           </button>
         </div>
       </div>
+
+      {tgNotice && (
+        <div
+          className={cn(
+            "flex items-start gap-2 rounded-xl border px-4 py-2.5 text-xs print:hidden",
+            tgNotice.type === "success"
+              ? "border-emerald-800 bg-emerald-950/50 text-emerald-200"
+              : "border-rose-800 bg-rose-950/50 text-rose-200"
+          )}
+        >
+          {tgNotice.type === "success" ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+          ) : (
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          )}
+          <span>{tgNotice.text}</span>
+        </div>
+      )}
 
       {totalByService.length === 0 ? (
         <div className="rounded-2xl border border-slate-800 bg-[#1e293b]/50 py-14 text-center text-sm text-slate-400">

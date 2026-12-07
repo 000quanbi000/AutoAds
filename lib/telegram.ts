@@ -1,6 +1,11 @@
 import { db } from "@/lib/db";
 import { decryptToken } from "@/lib/crypto";
 import type { CpaViolationItem } from "@/lib/notifications";
+import {
+  renderHourlyReportPng,
+  type ReportImageServiceRow,
+  type ReportImageStaffBlock,
+} from "@/lib/report-image";
 
 function escapeHtml(text: string): string {
   return String(text || "")
@@ -45,6 +50,48 @@ export async function sendRawTelegramMessage(
     return {
       ok: false,
       error: error instanceof Error ? error.message : "Lỗi kết nối Telegram API.",
+    };
+  }
+}
+
+export async function sendRawTelegramPhoto(
+  botToken: string,
+  chatId: string,
+  pngBuffer: Buffer,
+  caption: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const cleanToken = botToken.trim();
+    const cleanChatId = chatId.trim();
+    if (!cleanToken || !cleanChatId) {
+      return { ok: false, error: "Thiếu Bot Token hoặc Chat ID." };
+    }
+
+    const form = new FormData();
+    form.append("chat_id", cleanChatId);
+    form.append("caption", caption.slice(0, 1000));
+    form.append("parse_mode", "HTML");
+    const uint8 = new Uint8Array(pngBuffer);
+    form.append("photo", new Blob([uint8], { type: "image/png" }), "autoads-report.png");
+
+    const res = await fetch(`https://api.telegram.org/bot${cleanToken}/sendPhoto`, {
+      method: "POST",
+      body: form,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.description || `Telegram sendPhoto HTTP ${res.status}`,
+      };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Lỗi kết nối Telegram sendPhoto.",
     };
   }
 }
@@ -142,7 +189,72 @@ export async function sendCpaAlertToTelegram(
 }
 
 /**
- * Gửi tóm tắt báo cáo khung giờ (17h / 24h) sang Telegram
+ * Gửi ảnh PNG báo cáo tổng hợp khung giờ (17h / 24h) sang Telegram (đúng mẫu bảng tổng + lưới 2 cột từng nhân viên)
+ */
+export async function sendExecutiveReportImageToTelegram(params: {
+  timeSlot: "17h" | "24h";
+  title: string;
+  subtitle: string;
+  branchLabel: string;
+  totalByService: ReportImageServiceRow[];
+  grandTotal: { msg: number; spend: number; purchases: number };
+  staffBlocks: ReportImageStaffBlock[];
+  ownerId?: string;
+}): Promise<{ sent: number; failed: number; error?: string }> {
+  if (params.totalByService.length === 0) {
+    return { sent: 0, failed: 0, error: "Chưa có dữ liệu cho mốc khung giờ này." };
+  }
+  const targets = await getActiveTelegramTargets("hourly", params.ownerId);
+  if (targets.length === 0) {
+    return {
+      sent: 0,
+      failed: 0,
+      error: "Chưa cấu hình Telegram Bot (hãy vào trang Cài đặt dán Bot Token & Chat ID).",
+    };
+  }
+
+  const caption =
+    `📊 <b>${escapeHtml(params.title)}</b>\n` +
+    `🗓 ${escapeHtml(params.subtitle)}\n` +
+    `💰 Tổng chi tiêu: <b>${Math.round(params.grandTotal.spend).toLocaleString("vi-VN")}đ</b> | ` +
+    `💬 ${params.grandTotal.msg.toLocaleString("vi-VN")} MSG | ` +
+    `🛒 <b>${params.grandTotal.purchases.toLocaleString("vi-VN")} BĐTT</b>`;
+
+  let pngBuffer: Buffer | null = null;
+  try {
+    pngBuffer = await renderHourlyReportPng({
+      title: params.title,
+      subtitle: params.subtitle,
+      branchLabel: params.branchLabel,
+      timeSlot: params.timeSlot,
+      totalByService: params.totalByService,
+      grandTotal: params.grandTotal,
+      staffBlocks: params.staffBlocks,
+    });
+  } catch (err) {
+    console.error("[Telegram Report Image] Lỗi render PNG:", err);
+  }
+
+  let sent = 0;
+  let failed = 0;
+  let lastError: string | undefined;
+
+  for (const t of targets) {
+    const res = pngBuffer
+      ? await sendRawTelegramPhoto(t.botToken, t.chatId, pngBuffer, caption)
+      : await sendRawTelegramMessage(t.botToken, t.chatId, caption);
+    if (res.ok) sent++;
+    else {
+      failed++;
+      lastError = res.error;
+    }
+  }
+
+  return { sent, failed, error: lastError };
+}
+
+/**
+ * Gửi ảnh báo cáo khung giờ (17h / 24h) tự động sau khi chạy Cron chốt số
  */
 export async function sendHourlySummaryToTelegram(params: {
   timeSlot: "17h" | "24h";
@@ -155,51 +267,63 @@ export async function sendHourlySummaryToTelegram(params: {
   }>;
 }): Promise<{ sent: number; failed: number }> {
   if (params.results.length === 0) return { sent: 0, failed: 0 };
-  const targets = await getActiveTelegramTargets("hourly");
-  if (targets.length === 0) return { sent: 0, failed: 0 };
 
-  const lines: string[] = [
-    `📊 <b>[AutoAds] BÁO CÁO KHUNG GIỜ ${params.timeSlot.toUpperCase()} — ${escapeHtml(params.dateStr)}</b>`,
-    "",
-  ];
-
-  let grandSpend = 0;
-  let grandMsg = 0;
-  let grandBuy = 0;
+  const svcMap = new Map<string, ReportImageServiceRow>();
+  const staffBlocks: ReportImageStaffBlock[] = [];
 
   for (const r of params.results) {
-    const spend = r.items.reduce((s, i) => s + i.spend, 0);
-    const msg = r.items.reduce((s, i) => s + i.msg, 0);
-    const buy = r.items.reduce((s, i) => s + i.purchases, 0);
-    grandSpend += spend;
-    grandMsg += msg;
-    grandBuy += buy;
+    const staffName = r.profileName || r.sheetTabName;
+    const rows = r.items
+      .map((i) => ({
+        serviceName: i.serviceName,
+        msg: i.msg || 0,
+        spend: i.spend || 0,
+        purchases: i.purchases || 0,
+      }))
+      .sort((a, b) => b.spend - a.spend);
 
-    const br = r.branchFilter && r.branchFilter !== "ALL" ? ` [${r.branchFilter}]` : "";
-    lines.push(`👤 <b>${escapeHtml(r.profileName || r.sheetTabName)}${br}</b>: <b>${Math.round(spend).toLocaleString("vi-VN")}đ</b> | ${msg} MSG | ${buy} BĐTT`);
-    for (const it of r.items) {
-      if (it.spend === 0 && it.msg === 0 && it.purchases === 0) continue;
-      const cpBuy = it.purchases > 0 ? ` (${Math.round(it.spend / it.purchases).toLocaleString("vi-VN")}đ/BĐTT)` : "";
-      lines.push(
-        `   • ${escapeHtml(it.serviceName)}: ${Math.round(it.spend).toLocaleString("vi-VN")}đ · ${it.msg} MSG · ${it.purchases} BĐTT${cpBuy}`
-      );
+    for (const row of rows) {
+      const cur = svcMap.get(row.serviceName) || {
+        serviceName: row.serviceName,
+        msg: 0,
+        spend: 0,
+        purchases: 0,
+      };
+      cur.msg += row.msg;
+      cur.spend += row.spend;
+      cur.purchases += row.purchases;
+      svcMap.set(row.serviceName, cur);
     }
+
+    staffBlocks.push({
+      staffName,
+      rows,
+      totalMsg: rows.reduce((s, i) => s + i.msg, 0),
+      totalSpend: rows.reduce((s, i) => s + i.spend, 0),
+      totalPurchases: rows.reduce((s, i) => s + i.purchases, 0),
+    });
   }
 
-  lines.push(
-    "",
-    `💰 <b>TỔNG TOÀN TEAM:</b> <b>${Math.round(grandSpend).toLocaleString("vi-VN")}đ</b> | ${grandMsg} MSG | <b>${grandBuy} BĐTT</b>`
+  const totalByService = Array.from(svcMap.values()).sort((a, b) => b.spend - a.spend);
+  const grandTotal = totalByService.reduce(
+    (acc, r) => ({
+      msg: acc.msg + r.msg,
+      spend: acc.spend + r.spend,
+      purchases: acc.purchases + r.purchases,
+    }),
+    { msg: 0, spend: 0, purchases: 0 }
   );
+  staffBlocks.sort((a, b) => b.totalSpend - a.totalSpend);
 
-  const text = lines.join("\n");
-  let sent = 0;
-  let failed = 0;
-  for (const t of targets) {
-    const res = await sendRawTelegramMessage(t.botToken, t.chatId, text);
-    if (res.ok) sent++;
-    else failed++;
-  }
-  return { sent, failed };
+  return sendExecutiveReportImageToTelegram({
+    timeSlot: params.timeSlot,
+    title: `BÁO CÁO KÊNH FACEBOOK — KHUNG GIỜ ${params.timeSlot.toUpperCase()}`,
+    subtitle: `Ngày ${params.dateStr} • Chốt tự động từ Facebook Ads`,
+    branchLabel: "Toàn hệ thống",
+    totalByService,
+    grandTotal,
+    staffBlocks,
+  });
 }
 
 /**

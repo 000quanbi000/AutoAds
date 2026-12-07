@@ -114,6 +114,8 @@
 
 - **Chế độ Báo cáo Tổng hợp theo mẫu công ty (chỉ theo mốc 17h hoặc 24h)** ([hourly-executive-view.tsx](components/reports/hourly-executive-view.tsx), [hourly-reports-tab.tsx](components/reports/hourly-reports-tab.tsx)): Tự động cộng gộp theo khoảng ngày (`Từ ngày → Đến ngày`) + Cơ sở (`HN`/`TP.HCM`/`Toàn hệ thống`) đúng duy nhất mốc `17h` hoặc `24h` (không cộng trùng), hiển thị **Bảng 1: Tổng kênh Facebook theo Dịch vụ** và **Bảng 2: Lưới 2 cột chi tiết từng Nhân viên** (đủ `MSG`, `Chi phí`, `CP/MSG`, `BĐTT`, `CP/BĐTT`, `% CĐ`), kèm **Xuất Excel CSV** & **In / PDF**.
 
+- **Tự động xuất & gửi ẢNH PNG Báo cáo Tổng hợp (17h / 24h) về Telegram** ([lib/report-image.tsx](lib/report-image.tsx), [lib/telegram.ts](lib/telegram.ts), [app/api/telegram/send-report-image/route.ts](app/api/telegram/send-report-image/route.ts)): Render ảnh PNG sắc nét (1240px, font tiếng Việt `Be Vietnam Pro`, đúng bố cục bảng xanh lá + dòng TỔNG đỏ + lưới 2 cột từng nhân sự) bằng `next/og`, tự động bắn qua `Telegram sendPhoto` lúc **17:00 & 00:05**, kèm nút **Gửi ảnh về Telegram** 1-click trên `/reports?tab=hourly`.
+
 ---
 
 ## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)

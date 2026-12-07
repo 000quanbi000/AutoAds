@@ -1232,6 +1232,7 @@ export default function HourlyReportsTab() {
           )}
           selectedSlot={execSlot}
           onChangeSlot={setExecSlot}
+          branchCode={filterBranch}
           branchLabel={
             filterBranch === "HN"
               ? "Hà Nội"
