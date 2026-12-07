@@ -1,6 +1,6 @@
 # 📋 CHANGELOG — AutoAds Facebook
 
-> **Cập nhật lần cuối:** 2026-12-04  
+> **Cập nhật lần cuối:** 2026-12-07  
 > **Production URL:** https://auto-ads-xlfd.vercel.app/  
 > **Repository:** https://github.com/000quanbi000/AutoAds  
 > **Trạng thái vận hành hiện tại:** **Chế độ Chỉ đọc an toàn (Read-Only Monitoring & Reporting)** — Đang tạm khóa toàn bộ thao tác bật/tắt chiến dịch và tăng/giảm ngân sách lên Facebook (`ENABLE_ADS_MUTATIONS !== "true"`).
@@ -85,6 +85,15 @@
 - Tách luồng gửi email cảnh báo theo từng nhân sự phụ trách (`ownerId`): mỗi nhân sự chỉ nhận thông báo cho các chiến dịch thuộc BM mình quản lý, trong khi Admin nhận bản tổng hợp toàn công ty.
 - Viết lại tài liệu hướng dẫn sử dụng chi tiết cho cả Nhân sự (`USER`) và Quản trị viên (`ADMIN`) tại [HUONG_DAN_SU_DUNG.md](HUONG_DAN_SU_DUNG.md).
 - **Trạng thái cuối phiên 2026-12-03:** Đã kiểm thử thành công 100% trên Vercel Production (`RESEND_API_KEY` + `CRON_SECRET`), test quét 285 chiến dịch gửi Gmail thật thành công, và GitHub Actions Cron 30 phút chạy tích xanh. *(Phiên sau chỉ cần thêm `GMAIL_APP_PASSWORD` trên Vercel nếu muốn gửi đồng thời sang Gmail nhân sự khác mà không cần xác minh tên miền).*
+
+### 8. Nâng cấp Bảo mật 3 Lớp toàn hệ thống (2026-12-07)
+- **HTTP Security Headers chuẩn doanh nghiệp** ([next.config.ts](next.config.ts)): Bật `Strict-Transport-Security (HSTS)`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy (CSP)` và ẩn `X-Powered-By`.
+- **Chống dò mật khẩu (Brute-Force) & Rate Limiting** ([lib/rate-limit.ts](lib/rate-limit.ts), [lib/auth.ts](lib/auth.ts), [app/api/auth/login-check/route.ts](app/api/auth/login-check/route.ts)):
+  - Giới hạn 15 yêu cầu đăng nhập / 5 phút theo IP.
+  - Tự động **tạm khóa tài khoản 15 phút** sau **5 lần nhập sai mật khẩu liên tiếp** (lưu `failedLoginCount`, `lockedUntil` trên NeonDB + ghi nhật ký cảnh báo bảo mật).
+- **Xác thực 2 lớp Google Authenticator (TOTP 2FA)** ([lib/totp.ts](lib/totp.ts), [app/api/auth/2fa/route.ts](app/api/auth/2fa/route.ts), [two-factor-card.tsx](components/settings/two-factor-card.tsx), [login/page.tsx](app/(auth)/login/page.tsx)):
+  - Cho phép bật/tắt 2FA bằng quét mã QR ngay trong `/settings`; mã bí mật 2FA được mã hóa `AES-256-GCM` trước khi lưu DB; màn hình `/login` tự động chuyển sang bước nhập mã 6 số nếu tài khoản đã bật 2FA.
+- **Tự động quét lỗ hổng & chống lộ Token trên GitHub Actions** ([.github/workflows/security-scan.yml](.github/workflows/security-scan.yml)): Tích hợp **Gitleaks** (phát hiện lộ token/secret) và **Semgrep** (SAST OWASP Top 10 / Next.js) chạy tự động mỗi lần push/PR và định kỳ sáng thứ 2 hàng tuần.
 
 ---
 

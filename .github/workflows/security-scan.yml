@@ -1,0 +1,50 @@
+name: Security Scan (Gitleaks & Semgrep)
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    # Quét bảo mật định kỳ mỗi sáng thứ 2 (09:00 giờ VN = 02:00 UTC)
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  gitleaks-secret-scan:
+    name: Gitleaks (Secret & Token Leak Detection)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  semgrep-sast-scan:
+    name: Semgrep (SAST OWASP & Next.js Security)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep SAST Scan
+        run: |
+          semgrep scan \
+            --config p/typescript \
+            --config p/nextjs \
+            --config p/react \
+            --config p/owasp-top-ten \
+            --severity ERROR \
+            --metrics=off \
+            .

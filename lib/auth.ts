@@ -3,6 +3,8 @@ import Credentials from "next-auth/providers/credentials";
 import { createHash, timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
+import { decryptToken } from "@/lib/crypto";
+import { verifyTotpToken } from "@/lib/totp";
 import type { Role } from "@prisma/client";
 
 declare module "next-auth" {
@@ -17,7 +19,7 @@ declare module "next-auth" {
   }
 }
 
-const OWNER_ADMIN_EMAIL = (process.env.ALLOWED_ADMIN_EMAIL || "kyquan1506@gmail.com")
+export const OWNER_ADMIN_EMAIL = (process.env.ALLOWED_ADMIN_EMAIL || "kyquan1506@gmail.com")
   .trim()
   .toLowerCase();
 
@@ -25,7 +27,10 @@ const OWNER_PASSWORD_HASH =
   process.env.ADMIN_PASSWORD_HASH ||
   "ce9962cb959b811914c0e799b2086db232c812a67de5fdc757f322c5a79f21b8";
 
-function verifyOwnerPassword(rawPassword: string): boolean {
+export const MAX_FAILED_LOGINS = 5;
+export const LOCKOUT_MINUTES = 15;
+
+export function verifyOwnerPassword(rawPassword: string): boolean {
   const inputHash = createHash("sha256")
     .update(`autoads-v1:${rawPassword.trim()}`)
     .digest("hex");
@@ -34,6 +39,52 @@ function verifyOwnerPassword(rawPassword: string): boolean {
   const b = Buffer.from(OWNER_PASSWORD_HASH, "hex");
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
+}
+
+export async function recordFailedLogin(email: string): Promise<{
+  locked: boolean;
+  attemptsLeft: number;
+}> {
+  try {
+    const user = await db.user.findUnique({
+      where: { email },
+      select: { id: true, failedLoginCount: true },
+    });
+    if (!user) return { locked: false, attemptsLeft: MAX_FAILED_LOGINS };
+
+    const nextCount = (user.failedLoginCount || 0) + 1;
+    const shouldLock = nextCount >= MAX_FAILED_LOGINS;
+    const lockedUntil = shouldLock
+      ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000)
+      : null;
+
+    await db.user.update({
+      where: { id: user.id },
+      data: {
+        failedLoginCount: nextCount,
+        lockedUntil,
+      },
+    });
+
+    if (shouldLock) {
+      await db.systemLog.create({
+        data: {
+          ownerId: user.id,
+          action: "Cảnh báo bảo mật đăng nhập",
+          target: email,
+          status: "FAILED",
+          message: `Tài khoản ${email} đã bị tạm khóa ${LOCKOUT_MINUTES} phút do nhập sai mật khẩu ${nextCount} lần liên tiếp.`,
+        },
+      });
+    }
+
+    return {
+      locked: shouldLock,
+      attemptsLeft: Math.max(0, MAX_FAILED_LOGINS - nextCount),
+    };
+  } catch {
+    return { locked: false, attemptsLeft: MAX_FAILED_LOGINS };
+  }
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -45,23 +96,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       credentials: {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
+        totp: { label: "2FA Code", type: "text" },
       },
       async authorize(credentials) {
         const inputEmail = String(credentials?.email || "").trim().toLowerCase();
         const inputPassword = String(credentials?.password || "");
+        const inputTotp = String(credentials?.totp || "").trim();
 
         if (!inputEmail || !inputPassword) return null;
 
-        // 1. Tài khoản Owner Admin chính
-        if (inputEmail === OWNER_ADMIN_EMAIL && verifyOwnerPassword(inputPassword)) {
-          return {
-            id: "owner-admin-id",
-            email: OWNER_ADMIN_EMAIL,
-            name: "Quân Admin",
-          };
-        }
-
-        // 2. Tài khoản nhân sự nội bộ do Admin cấp trong Database
         const dbUser = await db.user.findUnique({
           where: { email: inputEmail },
           select: {
@@ -72,22 +115,63 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             role: true,
             active: true,
             passwordHash: true,
+            failedLoginCount: true,
+            lockedUntil: true,
+            twoFactorEnabled: true,
+            twoFactorSecret: true,
           },
         });
 
-        if (!dbUser || !dbUser.active || !dbUser.passwordHash) {
+        // Kiểm tra khóa tạm thời chống Brute-Force
+        if (dbUser?.lockedUntil && dbUser.lockedUntil.getTime() > Date.now()) {
           return null;
         }
 
-        if (!verifyPassword(inputPassword, dbUser.passwordHash)) {
+        const isOwner = inputEmail === OWNER_ADMIN_EMAIL;
+        let passwordValid = false;
+
+        if (isOwner) {
+          passwordValid = verifyOwnerPassword(inputPassword);
+        } else if (dbUser && dbUser.active && dbUser.passwordHash) {
+          passwordValid = verifyPassword(inputPassword, dbUser.passwordHash);
+        }
+
+        if (!passwordValid) {
+          await recordFailedLogin(inputEmail);
           return null;
+        }
+
+        // Nếu tài khoản đã bật 2FA (Google Authenticator), bắt buộc xác minh mã 6 số
+        if (dbUser?.twoFactorEnabled && dbUser?.twoFactorSecret) {
+          const plainSecret = decryptToken(dbUser.twoFactorSecret);
+          if (!plainSecret || !verifyTotpToken(plainSecret, inputTotp)) {
+            return null;
+          }
+        }
+
+        // Đăng nhập thành công -> reset bộ đếm sai mật khẩu
+        if (dbUser && (dbUser.failedLoginCount > 0 || dbUser.lockedUntil)) {
+          await db.user
+            .update({
+              where: { id: dbUser.id },
+              data: { failedLoginCount: 0, lockedUntil: null },
+            })
+            .catch(() => {});
+        }
+
+        if (isOwner) {
+          return {
+            id: dbUser?.id || "owner-admin-id",
+            email: OWNER_ADMIN_EMAIL,
+            name: dbUser?.name || "Quân Admin",
+          };
         }
 
         return {
-          id: dbUser.id,
-          email: dbUser.email,
-          name: dbUser.name || dbUser.email,
-          image: dbUser.image,
+          id: dbUser!.id,
+          email: dbUser!.email,
+          name: dbUser!.name || dbUser!.email,
+          image: dbUser!.image,
         };
       },
     }),

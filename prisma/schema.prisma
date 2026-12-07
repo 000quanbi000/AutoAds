@@ -74,9 +74,13 @@ model User {
   passwordHash  String?
   emailVerified DateTime?
   image         String?
-  role          Role       @default(VIEWER)
-  active        Boolean    @default(true)
-  createdAt     DateTime   @default(now())
+  role             Role      @default(VIEWER)
+  active           Boolean   @default(true)
+  failedLoginCount Int       @default(0)
+  lockedUntil      DateTime?
+  twoFactorEnabled Boolean   @default(false)
+  twoFactorSecret  String?   @db.Text // Mã hóa AES-256-GCM trước khi lưu DB
+  createdAt        DateTime  @default(now())
   updatedAt     DateTime   @updatedAt
 
   accounts        Account[]

@@ -11,14 +11,16 @@ function LoginFormContent() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [requires2fa, setRequires2fa] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (urlError === "CredentialsSignin") {
-      setErrorMsg("Email hoặc mật khẩu không đúng. Chỉ tài khoản quản trị được cấp phép mới có thể đăng nhập.");
+      setErrorMsg("Email hoặc mật khẩu không đúng. Chỉ tài khoản được cấp phép mới có thể đăng nhập.");
     } else if (urlError) {
-      setErrorMsg("Đăng nhập không thành công. Vui lòng kiểm tra lại email và mật khẩu.");
+      setErrorMsg("Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.");
     }
   }, [urlError]);
 
@@ -28,14 +30,43 @@ function LoginFormContent() {
     setErrorMsg(null);
 
     try {
+      // Bước 1: Kiểm tra mật khẩu, trạng thái khóa brute-force & xem có bật 2FA không
+      if (!requires2fa) {
+        const checkRes = await fetch("/api/auth/login-check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+        const checkData = await checkRes.json().catch(() => ({}));
+
+        if (!checkRes.ok || !checkData.ok) {
+          setErrorMsg(checkData.error || "Email hoặc mật khẩu không đúng. Vui lòng thử lại.");
+          setIsLoading(false);
+          return;
+        }
+
+        if (checkData.requiresTwoFactor) {
+          setRequires2fa(true);
+          setTotpCode("");
+          setIsLoading(false);
+          return;
+        }
+      }
+
+      // Bước 2: Đăng nhập chính thức (kèm mã 2FA nếu tài khoản có bật)
       const res = await signIn("credentials", {
         email: email.trim(),
         password,
+        totp: requires2fa ? totpCode.trim() : "",
         redirect: false,
       });
 
       if (res?.error) {
-        setErrorMsg("Email hoặc mật khẩu không đúng. Vui lòng thử lại.");
+        setErrorMsg(
+          requires2fa
+            ? "Mã xác thực 6 số Google Authenticator không đúng hoặc đã hết hạn."
+            : "Email hoặc mật khẩu không đúng. Vui lòng thử lại."
+        );
         setIsLoading(false);
         return;
       }
@@ -62,25 +93,31 @@ function LoginFormContent() {
           </svg>
         </div>
         <h1 className="text-2xl font-bold text-white mb-1">AutoAds Facebook</h1>
-        <p className="text-slate-400 text-sm">Hệ thống quản lý &amp; báo cáo quảng cáo nội bộ</p>
+        <p className="text-slate-400 text-sm">
+          {requires2fa
+            ? "Xác thực bảo mật 2 lớp (Google Authenticator)"
+            : "Hệ thống quản lý & báo cáo quảng cáo nội bộ"}
+        </p>
       </div>
 
       {/* Features */}
-      <div className="grid grid-cols-3 gap-3 mb-6">
-        {[
-          { icon: "📊", label: "Dashboard" },
-          { icon: "⚙️", label: "Quy tắc Ads" },
-          { icon: "📑", label: "Báo cáo" },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className="flex flex-col items-center gap-1 p-2.5 bg-white/5 rounded-xl border border-white/10"
-          >
-            <span className="text-lg">{item.icon}</span>
-            <span className="text-xs text-slate-400">{item.label}</span>
-          </div>
-        ))}
-      </div>
+      {!requires2fa && (
+        <div className="grid grid-cols-3 gap-3 mb-6">
+          {[
+            { icon: "📊", label: "Dashboard" },
+            { icon: "⚙️", label: "Quy tắc Ads" },
+            { icon: "📑", label: "Báo cáo" },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="flex flex-col items-center gap-1 p-2.5 bg-white/5 rounded-xl border border-white/10"
+            >
+              <span className="text-lg">{item.icon}</span>
+              <span className="text-xs text-slate-400">{item.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="mb-4 p-3 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-200 text-xs leading-relaxed">
@@ -88,38 +125,76 @@ function LoginFormContent() {
         </div>
       )}
 
-      {/* Email & Password Login Form */}
       <form onSubmit={handleCredentialsSubmit} className="space-y-4">
-        <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">Email</label>
-          <input
-            type="email"
-            required
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Nhập email quản trị..."
-            className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-          />
-        </div>
+        {!requires2fa ? (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Email</label>
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Nhập email quản trị..."
+                className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+              />
+            </div>
 
-        <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">Mật khẩu</label>
-          <input
-            type="password"
-            required
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Nhập mật khẩu..."
-            className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-          />
-        </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Mật khẩu</label>
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Nhập mật khẩu..."
+                className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+          </>
+        ) : (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-emerald-800/60 bg-emerald-950/40 p-3 text-xs text-emerald-200">
+              🔐 Mở ứng dụng <strong>Google Authenticator</strong> trên điện thoại và nhập mã 6 chữ số cho tài khoản <strong>{email}</strong>.
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Mã xác thực 6 chữ số (2FA)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                autoFocus
+                autoComplete="one-time-code"
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="000000"
+                className="w-full px-4 py-3 text-center tracking-[0.4em] text-xl font-bold bg-slate-900/90 border border-slate-700 rounded-xl text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setRequires2fa(false);
+                setTotpCode("");
+                setErrorMsg(null);
+              }}
+              className="text-xs text-slate-400 hover:text-slate-200 underline"
+            >
+              ← Quay lại nhập tài khoản khác
+            </button>
+          </div>
+        )}
 
         <button
           id="login-submit-btn"
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || (requires2fa && totpCode.length !== 6)}
           className="w-full flex items-center justify-center gap-2.5 px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-all duration-200 shadow-lg shadow-blue-600/25 disabled:opacity-70 cursor-pointer"
         >
           {isLoading ? (
@@ -128,7 +203,13 @@ function LoginFormContent() {
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
             </svg>
           ) : null}
-          <span>{isLoading ? "Đang đăng nhập..." : "Đăng nhập"}</span>
+          <span>
+            {isLoading
+              ? "Đang xác thực..."
+              : requires2fa
+              ? "Xác nhận mã 2FA & Đăng nhập"
+              : "Đăng nhập"}
+          </span>
         </button>
       </form>
     </div>
