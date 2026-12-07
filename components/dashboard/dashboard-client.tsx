@@ -188,7 +188,6 @@ export default function DashboardClient({
   const [loadingChart, setLoadingChart] = useState(false);
 
   const [ticking, setTicking] = useState(false);
-  const [seeding, setSeeding] = useState(false);
 
   const isViewer = userRole === "VIEWER";
   const isAdmin = userRole === "ADMIN";
@@ -247,20 +246,6 @@ export default function DashboardClient({
       console.error(err);
     } finally {
       setTicking(false);
-    }
-  }
-
-  async function handleSeed() {
-    setSeeding(true);
-    try {
-      const res = await fetch("/api/simulator/seed", { method: "POST" });
-      if (res.ok) {
-        window.location.reload();
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setSeeding(false);
     }
   }
 
@@ -348,17 +333,16 @@ export default function DashboardClient({
         <h2 className="text-xl font-bold text-white mb-2">Hệ thống chưa có dữ liệu</h2>
         <p className="text-sm text-slate-400 max-w-md mb-6">
           {isAdmin
-            ? "Vui lòng kích hoạt bộ khởi tạo dữ liệu giả lập Auto Ads để sinh tài khoản quảng cáo, chiến dịch, lịch sử chỉ số và các quy tắc mẫu."
-            : "Hệ thống chưa có chiến dịch nào. Vui lòng liên hệ Quản trị viên (ADMIN) để khởi tạo hoặc kết nối tài khoản BM."}
+            ? "Chưa có chiến dịch nào được đồng bộ. Vui lòng vào Cài đặt để kết nối tài khoản quảng cáo Facebook (BM) và đồng bộ dữ liệu thật."
+            : "Hệ thống chưa có chiến dịch nào. Vui lòng liên hệ Quản trị viên (ADMIN) để kết nối tài khoản quảng cáo Facebook."}
         </p>
         {isAdmin && (
           <button
-            onClick={handleSeed}
-            disabled={seeding}
-            className="flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl transition-all shadow-lg shadow-blue-500/20 disabled:opacity-50"
+            onClick={() => router.push("/settings")}
+            className="flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl transition-all shadow-lg shadow-blue-500/20 cursor-pointer"
           >
-            {seeding ? <Loader2 className="w-5 h-5 animate-spin" /> : <RefreshCw className="w-5 h-5" />}
-            Khởi tạo dữ liệu Auto Ads
+            <Plus className="w-5 h-5" />
+            Kết nối Facebook Ads ngay
           </button>
         )}
       </div>

@@ -118,6 +118,13 @@
 
 - **Nâng cấp Chấm điểm Sức khỏe Chiến dịch (A/B/C/D) + Lọc theo Nhân sự + Lịch quét 09:00 & 15:00** ([lib/campaign-health.ts](lib/campaign-health.ts), [lib/health-snapshot.ts](lib/health-snapshot.ts), [health-monitor-panel.tsx](components/alerts/health-monitor-panel.tsx), [campaigns-client.tsx](components/campaigns/campaigns-client.tsx), [.github/workflows/health-scan.yml](.github/workflows/health-scan.yml)): Chấm điểm 0–100 (Hạng `A • Nên Scale`, `B • Khỏe mạnh`, `C • Sắp mỏi`, `D • Cần xử lý`) theo CP/BĐTT, Frequency, CTR, CPM; thêm bộ lọc theo **Nhân sự** & **Hạng sức khỏe** ở cả `/alerts` và `/campaigns` (kèm cột `Freq / CTR / CPM`), và tự động quét gửi Telegram mỗi **09:00 & 15:00**.
 
+### 11. Dọn rác & Tối ưu hệ thống (2026-12-07)
+- **Gỡ bỏ 10 thư viện nặng không sử dụng** ([package.json](package.json)): Xóa `@tiptap/*` (5 gói), `html2canvas`, `jspdf`, `@tanstack/react-query`, `class-variance-authority`, `@auth/prisma-adapter` (giảm **95 packages** khỏi `node_modules`) và chuyển `@types/pg`, `@types/qrcode` sang `devDependencies`.
+- **Xóa code thừa & nút Reset dữ liệu mẫu rủi ro**:
+  - Xóa file chết `components/sheet-reports/sheet-reports-client.tsx` (43 KB) và API `app/api/simulator/seed/route.ts`.
+  - Gỡ nút **Reset dữ liệu mẫu** (nguy cơ xóa sạch DB thật) khỏi [settings-client.tsx](components/settings/settings-client.tsx) và [dashboard-client.tsx](components/dashboard/dashboard-client.tsx) (đổi sang nút dẫn vào `/settings` kết nối Facebook Ads).
+- **Làm gọn Sidebar** ([sidebar.tsx](components/shared/sidebar.tsx)): Tạm ẩn 3 mục đang khóa Read-Only (`Quy tắc tự động`, `Lịch trình`, `Ngân sách`) khỏi thanh điều hướng (giữ nguyên mã nguồn route để mở lại bất cứ lúc nào).
+
 ---
 
 ## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)

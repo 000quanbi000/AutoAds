@@ -83,11 +83,6 @@ export default function SettingsClient({
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  // Seed states
-  const [seeding, setSeeding] = useState(false);
-  const [seedDone, setSeedDone] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
   // Facebook Connection states
   const [fbToken, setFbToken] = useState("");
   const [discovering, setDiscovering] = useState(false);
@@ -434,38 +429,6 @@ export default function SettingsClient({
       setMonitorResult({ type: "error", text: "Lỗi kết nối khi chạy quét cảnh báo CPA." });
     } finally {
       setRunningMonitor(false);
-    }
-  }
-
-  async function handleSeed() {
-    if (
-      !confirm(
-        "Hành động này sẽ XÓA TOÀN BỘ dữ liệu hiện tại trong cơ sở dữ liệu và khởi tạo lại dữ liệu mẫu của AutoAds. Bạn có chắc chắn muốn tiếp tục?"
-      )
-    ) {
-      return;
-    }
-
-    setSeeding(true);
-    setMessage(null);
-    try {
-      const res = await fetch("/api/simulator/seed", {
-        method: "POST",
-      });
-      if (res.ok) {
-        setSeedDone(true);
-        setMessage("Khởi tạo dữ liệu mẫu thành công! Đang tải lại trang...");
-        setTimeout(() => {
-          router.refresh();
-          window.location.reload();
-        }, 1500);
-      } else {
-        setMessage("Có lỗi xảy ra khi khởi tạo dữ liệu.");
-      }
-    } catch (error) {
-      setMessage("Có lỗi xảy ra: " + (error instanceof Error ? error.message : String(error)));
-    } finally {
-      setSeeding(false);
     }
   }
 
@@ -996,38 +959,6 @@ export default function SettingsClient({
                 <p className="text-2xl font-bold text-teal-400 mt-1">{stats.logsCount}</p>
               </div>
             </div>
-
-            {isAdmin && (
-              <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-200">Khởi tạo lại dữ liệu mẫu</h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Xóa sạch dữ liệu hiện tại và reset về bộ dữ liệu mẫu để chạy demo giả lập.
-                  </p>
-                </div>
-                <button
-                  onClick={handleSeed}
-                  disabled={seeding || seedDone}
-                  className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-60 text-white rounded-xl text-sm font-medium transition-colors shrink-0 cursor-pointer"
-                >
-                  {seeding ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : seedDone ? (
-                    <CheckCircle className="w-4 h-4" />
-                  ) : (
-                    <RefreshCw className="w-4 h-4" />
-                  )}
-                  {seedDone ? "Đã khởi tạo!" : "Reset dữ liệu mẫu"}
-                </button>
-              </div>
-            )}
-
-            {message && (
-              <div className="mt-4 p-3 bg-blue-950/30 border border-blue-900/50 rounded-xl text-xs text-blue-400 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{message}</span>
-              </div>
-            )}
           </div>
         </div>
 
@@ -1066,10 +997,6 @@ export default function SettingsClient({
                   <span className="text-slate-400">Bảo mật Token:</span>
                   <span className="font-semibold text-indigo-400">AES-256-GCM</span>
                 </div>
-              </div>
-              <div className="p-3 bg-amber-950/20 border border-amber-900/30 rounded-xl text-[11px] text-amber-400/85 mt-2">
-                💡 Dù đang ở chế độ <strong>Simulator</strong>, bạn vẫn có thể dán Token phía trên và bấm{" "}
-                <strong>Đồng bộ ngay</strong> để kéo thử dữ liệu chiến dịch thật từ Facebook về xem trước!
               </div>
             </div>
           </div>
