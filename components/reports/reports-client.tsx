@@ -162,8 +162,8 @@ export default function ReportsClient() {
         return;
       }
 
-      // 2. Chia lô 3 tài khoản/lượt, chạy tuần tự từng lô (mỗi lô gọi 3 TK song song -> an toàn tuyệt đối dưới Meta Rate Limit)
-      const BATCH_SIZE = 3;
+      // 2. Gom lô 20 tài khoản/lượt (backend tự đóng gói vào 1 Meta Graph Batch HTTP POST -> nhanh gấp 4-5x)
+      const BATCH_SIZE = 20;
       const batches: string[][] = [];
       for (let i = 0; i < accountIdsToSync.length; i += BATCH_SIZE) {
         batches.push(accountIdsToSync.slice(i, i + BATCH_SIZE));

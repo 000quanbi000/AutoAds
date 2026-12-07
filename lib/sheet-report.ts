@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import {
-  fetchFacebookCampaignInsightsForRange,
+  fetchFacebookCampaignInsightsBatch,
   extractRawFbCampaignId,
   type CampaignInsightSnapshotItem,
 } from "@/lib/facebook-api";
@@ -508,27 +508,9 @@ export async function fetchOwnerFacebookInsightsForDate(
   }
   const adAccounts = Array.from(dedupMap.values());
 
-  const items: CampaignInsightSnapshotItem[] = [];
-  let syncedAccounts = 0;
-  let syncErrors = 0;
-  let firstError: string | undefined;
-
-  const BATCH_SIZE = 8;
-  for (let i = 0; i < adAccounts.length; i += BATCH_SIZE) {
-    const batch = adAccounts.slice(i, i + BATCH_SIZE);
-    const batchResults = await Promise.all(
-      batch.map((acc) => fetchFacebookCampaignInsightsForRange(acc, dateYmd, dateYmd))
-    );
-    for (const r of batchResults) {
-      if (r.ok) {
-        syncedAccounts++;
-        items.push(...r.items);
-      } else {
-        syncErrors++;
-        if (!firstError && r.error) firstError = r.error;
-      }
-    }
-  }
+  // Quét tốc độ cao bằng Meta Graph Batch API (gom tới 25 TKQC vào 1 HTTP POST duy nhất!)
+  const { items, syncedAccounts, syncErrors, firstError } =
+    await fetchFacebookCampaignInsightsBatch(adAccounts, dateYmd, dateYmd);
 
   return {
     items,

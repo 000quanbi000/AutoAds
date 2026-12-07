@@ -285,7 +285,7 @@ export default function SettingsClient({
     setFbNotice(null);
     setSyncAllProgress({ done: 0, total: targetAccounts.length, campaigns: 0 });
 
-    const BATCH_SIZE = 3;
+    const BATCH_SIZE = 20;
     const batches: string[][] = [];
     for (let i = 0; i < targetAccounts.length; i += BATCH_SIZE) {
       batches.push(targetAccounts.slice(i, i + BATCH_SIZE).map((a) => a.id));

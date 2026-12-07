@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAuth, requireEditor, getOwnerWhere, isAdminRole } from "@/lib/api-auth";
-import { syncFacebookCampaignsDetailed, type FbDatePreset } from "@/lib/facebook-api";
+import { syncFacebookCampaignsBatch, type FbDatePreset } from "@/lib/facebook-api";
 
 export async function GET(request: Request) {
   try {
@@ -52,9 +52,12 @@ export async function POST(request: Request) {
     const since = body.since ? String(body.since) : undefined;
     const until = body.until ? String(body.until) : undefined;
     const adAccountId = body.adAccountId ? String(body.adAccountId) : undefined;
-    const adAccountIds: string[] | undefined = Array.isArray(body.adAccountIds)
-      ? body.adAccountIds.map(String)
+    const rawIds = Array.isArray(body.adAccountIds)
+      ? body.adAccountIds
+      : Array.isArray(body.accountIds)
+      ? body.accountIds
       : undefined;
+    const adAccountIds: string[] | undefined = rawIds ? rawIds.map(String) : undefined;
 
     const accounts = await db.adAccount.findMany({
       where: {
@@ -77,33 +80,20 @@ export async function POST(request: Request) {
       );
     }
 
-    // Chạy song song toàn bộ tài khoản trong lô (tối đa ~5-6 TK/request từ client -> chỉ mất ~1.5 giây/lô!)
-    const results = await Promise.all(
-      accounts.map(async (acc) => {
-        const res = await syncFacebookCampaignsDetailed(acc.id, {
-          datePreset,
-          since,
-          until,
-        });
-        return { acc, res };
-      })
+    // Gom tới 20 TKQC vào 1 Meta Graph Batch HTTP POST duy nhất (nhanh gấp 4-5 lần)
+    const { syncedAccounts, totalCampaigns, errors } = await syncFacebookCampaignsBatch(
+      accounts.map((a) => a.id),
+      {
+        datePreset,
+        since,
+        until,
+      }
     );
 
-    let totalCampaigns = 0;
-    const errors: string[] = [];
-
-    for (const { acc, res } of results) {
-      if (res.ok) {
-        totalCampaigns += res.syncedCount;
-      } else if (res.error) {
-        errors.push(`${acc.name}: ${res.error}`);
-      }
-    }
-
     return NextResponse.json({
-      success: errors.length === 0 || totalCampaigns > 0,
+      success: errors.length === 0 || totalCampaigns > 0 || syncedAccounts > 0,
       datePreset,
-      syncedAccounts: accounts.length,
+      syncedAccounts,
       totalCampaigns,
       errors,
     });

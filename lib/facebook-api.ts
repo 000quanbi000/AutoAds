@@ -243,16 +243,73 @@ export interface FbSyncOptions {
 }
 
 const META_RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80004]);
+const SPEND_GT_ZERO_FILTER = JSON.stringify([
+  { field: "spend", operator: "GREATER_THAN", value: 0 },
+]);
 
-async function fetchMetaJsonWithRetry(url: string, maxRetries = 2): Promise<{ ok: boolean; status: number; data: any }> {
+/**
+ * Đọc phần trăm tải hạn mức từ Meta Response Headers (X-Business-Use-Case-Usage, X-Ad-Account-Usage, X-App-Usage)
+ * để tự động giảm tốc thông minh chỉ khi sắp chạm ngưỡng Rate Limit (>= 75%).
+ */
+function parseMetaUsagePct(headers: Headers): number {
+  let maxPct = 0;
+
+  const inspectObj = (obj: unknown) => {
+    if (!obj || typeof obj !== "object") return;
+    if (Array.isArray(obj)) {
+      for (const item of obj) inspectObj(item);
+      return;
+    }
+    const rec = obj as Record<string, unknown>;
+    for (const key of ["call_count", "total_cputime", "total_time", "acc_id_util_pct"]) {
+      const val = Number(rec[key]);
+      if (Number.isFinite(val) && val > maxPct) maxPct = val;
+    }
+    for (const v of Object.values(rec)) {
+      if (v && typeof v === "object") inspectObj(v);
+    }
+  };
+
+  for (const headerName of [
+    "x-business-use-case-usage",
+    "x-ad-account-usage",
+    "x-app-usage",
+  ]) {
+    const raw = headers.get(headerName);
+    if (!raw) continue;
+    try {
+      inspectObj(JSON.parse(raw));
+    } catch {
+      // ignore malformed header
+    }
+  }
+
+  return maxPct;
+}
+
+async function adaptiveThrottleIfNeeded(headers: Headers) {
+  const usagePct = parseMetaUsagePct(headers);
+  if (usagePct >= 90) {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  } else if (usagePct >= 75) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  }
+}
+
+async function fetchMetaJsonWithRetry(
+  url: string,
+  maxRetries = 2
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<{ ok: boolean; status: number; data: any; usagePct?: number }> {
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const res = await fetch(url);
+    const usagePct = parseMetaUsagePct(res.headers);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data: any = await res.json().catch(() => ({}));
     const errCode = Number(data?.error?.code ?? 0);
 
     if (res.ok && !data?.error) {
-      return { ok: true, status: res.status, data };
+      return { ok: true, status: res.status, data, usagePct };
     }
 
     const isRateLimit = res.status === 429 || META_RATE_LIMIT_CODES.has(errCode);
@@ -262,9 +319,92 @@ async function fetchMetaJsonWithRetry(url: string, maxRetries = 2): Promise<{ ok
       continue;
     }
 
-    return { ok: false, status: res.status, data };
+    return { ok: false, status: res.status, data, usagePct };
   }
   return { ok: false, status: 500, data: { error: { message: "Vượt quá số lần thử lại Meta API" } } };
+}
+
+interface MetaBatchSubResponse {
+  ok: boolean;
+  code: number;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any;
+  isRateLimit?: boolean;
+}
+
+/**
+ * Gửi tối đa 25–50 GET request cùng lúc trong DUY NHẤT 1 HTTP POST tới Meta Graph Batch API
+ * (https://graph.facebook.com/v20.0/) — giảm 80-90% độ trễ TCP/TLS handshake khi quét hàng chục TKQC.
+ */
+async function executeMetaBatchGet(
+  plainToken: string,
+  relativeUrls: string[],
+  maxRetries = 2
+): Promise<{ ok: boolean; responses: MetaBatchSubResponse[]; error?: string }> {
+  if (relativeUrls.length === 0) return { ok: true, responses: [] };
+
+  const batchPayload = relativeUrls.map((relative_url) => ({
+    method: "GET",
+    relative_url,
+  }));
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const form = new URLSearchParams();
+    form.set("access_token", plainToken);
+    form.set("include_headers", "false");
+    form.set("batch", JSON.stringify(batchPayload));
+
+    const res = await fetch(`https://graph.facebook.com/${FB_GRAPH_VERSION}/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const raw: any = await res.json().catch(() => null);
+
+    if (res.ok && Array.isArray(raw)) {
+      await adaptiveThrottleIfNeeded(res.headers);
+      const responses: MetaBatchSubResponse[] = raw.map((item) => {
+        if (!item || typeof item !== "object") {
+          return { ok: false, code: 500, data: { error: { message: "Phản hồi batch rỗng" } } };
+        }
+        const code = Number(item.code ?? 500);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let parsedBody: any = {};
+        if (typeof item.body === "string") {
+          try {
+            parsedBody = JSON.parse(item.body);
+          } catch {
+            parsedBody = { raw: item.body };
+          }
+        } else if (item.body && typeof item.body === "object") {
+          parsedBody = item.body;
+        }
+        const errCode = Number(parsedBody?.error?.code ?? 0);
+        const isRateLimit = code === 429 || META_RATE_LIMIT_CODES.has(errCode);
+        const ok = code >= 200 && code < 300 && !parsedBody?.error;
+        return { ok, code, data: parsedBody, isRateLimit };
+      });
+
+      return { ok: true, responses };
+    }
+
+    const topErrCode = Number(raw?.error?.code ?? 0);
+    const isRateLimit = res.status === 429 || META_RATE_LIMIT_CODES.has(topErrCode);
+    if ((isRateLimit || res.status >= 500) && attempt < maxRetries) {
+      await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+      continue;
+    }
+
+    return {
+      ok: false,
+      responses: [],
+      error: raw?.error?.message || `Meta Batch API HTTP ${res.status}`,
+    };
+  }
+
+  return { ok: false, responses: [], error: "Vượt quá số lần thử lại Meta Batch API" };
 }
 
 interface RawInsightRow {
@@ -343,7 +483,8 @@ export async function syncFacebookCampaignsDetailed(
       "campaign_id,campaign_name,spend,impressions,clicks,frequency,ctr,cpm,actions,action_values";
     const firstInsightsUrl =
       `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
-      `?level=campaign&${timeQuery}&fields=${encodeURIComponent(insightsFields)}&limit=500` +
+      `?level=campaign&${timeQuery}&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
+      `&fields=${encodeURIComponent(insightsFields)}&limit=1000` +
       `&access_token=${encodeURIComponent(accessToken)}`;
 
     // Gọi duy nhất 1 request /insights?level=campaign (có retry chống rate-limit) để tiết kiệm 50% hạn mức Meta API
@@ -604,6 +745,340 @@ export async function syncFacebookCampaigns(adAccountId: string): Promise<boolea
   return result.ok;
 }
 
+interface ParsedSyncedCampaignItem {
+  id: string;
+  name: string;
+  status: "ACTIVE" | "PAUSED";
+  budget: number;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  messagingConversations: number;
+  conversions: number;
+  revenue: number;
+  cpa: number;
+  roas: number;
+  frequency: number;
+  ctr: number;
+  cpm: number;
+}
+
+function parseRawInsightRowsForSync(
+  allInsightRows: RawInsightRow[],
+  fallbackOrderValue: number
+): { items: ParsedSyncedCampaignItem[]; totalSpend: number } {
+  const mergedMap = new Map<string, ParsedSyncedCampaignItem>();
+  let totalAccountSpend = 0;
+
+  for (const row of allInsightRows) {
+    if (!row.campaign_id) continue;
+    const spend = parseFloat(row.spend || "0") || 0;
+    const clicks = parseInt(row.clicks || "0", 10) || 0;
+    const impressions = parseInt(row.impressions || "0", 10) || 0;
+    totalAccountSpend += spend;
+
+    const actions = row.actions || [];
+    const messagingAction =
+      actions.find((a) => a.action_type === "onsite_conversion.messaging_conversation_started_7d") ||
+      actions.find((a) => a.action_type === "messaging_conversation_started_7d");
+    const messagingConversations = messagingAction
+      ? parseInt(messagingAction.value || "0", 10) || 0
+      : 0;
+
+    const checkoutAction =
+      actions.find((a) => a.action_type === "omni_initiated_checkout") ||
+      actions.find((a) => a.action_type === "initiate_checkout") ||
+      actions.find((a) => a.action_type === "offsite_conversion.fb_pixel_initiate_checkout") ||
+      actions.find((a) => a.action_type === "onsite_conversion.initiate_checkout") ||
+      actions.find((a) => a.action_type === "app_custom_event.fb_mobile_initiated_checkout");
+    const conversions = checkoutAction ? parseInt(checkoutAction.value || "0", 10) || 0 : 0;
+
+    const actionValues = row.action_values || [];
+    const purchaseValueEntry =
+      actionValues.find((a) => a.action_type === "omni_initiated_checkout") ||
+      actionValues.find((a) => a.action_type === "initiate_checkout") ||
+      actionValues.find((a) => a.action_type === "offsite_conversion.fb_pixel_initiate_checkout") ||
+      actionValues.find((a) => a.action_type === "onsite_conversion.initiate_checkout") ||
+      actionValues.find((a) => a.action_type === "omni_purchase") ||
+      actionValues.find((a) => a.action_type === "purchase");
+    const revenue = purchaseValueEntry?.value
+      ? parseFloat(purchaseValueEntry.value)
+      : conversions * fallbackOrderValue;
+
+    const cpa = conversions > 0 ? Math.round(spend / conversions) : 0;
+    const roas = spend > 0 ? parseFloat((revenue / spend).toFixed(2)) : 0;
+    const frequency = parseFloat(row.frequency || "0") || 0;
+    const ctr = parseFloat(row.ctr || "0") || 0;
+    const cpm = parseFloat(row.cpm || "0") || 0;
+
+    mergedMap.set(row.campaign_id, {
+      id: row.campaign_id,
+      name: row.campaign_name || `Campaign ${row.campaign_id}`,
+      status: spend > 0 ? "ACTIVE" : "PAUSED",
+      budget: 0,
+      spend,
+      impressions,
+      clicks,
+      messagingConversations,
+      conversions,
+      revenue,
+      cpa,
+      roas,
+      frequency,
+      ctr,
+      cpm,
+    });
+  }
+
+  return { items: Array.from(mergedMap.values()), totalSpend: totalAccountSpend };
+}
+
+async function persistAccountCampaignsToDb(accountId: string, items: ParsedSyncedCampaignItem[]) {
+  await db.campaign.deleteMany({
+    where: {
+      adAccountId: accountId,
+      NOT: { id: { startsWith: `${accountId}_` } },
+    },
+  });
+
+  await db.campaign.updateMany({
+    where: { adAccountId: accountId },
+    data: {
+      status: "PAUSED",
+      spend: 0,
+      impressions: 0,
+      clicks: 0,
+      messagingConversations: 0,
+      conversions: 0,
+      revenue: 0,
+      cpa: 0,
+      roas: 0,
+      frequency: 0,
+      ctr: 0,
+      cpm: 0,
+    },
+  });
+
+  const CHUNK_SIZE = 50;
+  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+    const chunk = items.slice(i, i + CHUNK_SIZE);
+    await db.$transaction(
+      chunk.map((item) => {
+        const scopedId = `${accountId}_${item.id}`;
+        return db.campaign.upsert({
+          where: { id: scopedId },
+          update: {
+            adAccountId: accountId,
+            name: item.name,
+            status: item.status,
+            budget: item.budget > 0 ? item.budget : undefined,
+            spend: item.spend,
+            impressions: item.impressions,
+            clicks: item.clicks,
+            messagingConversations: item.messagingConversations,
+            conversions: item.conversions,
+            revenue: item.revenue,
+            cpa: item.cpa,
+            roas: item.roas,
+            frequency: item.frequency,
+            ctr: item.ctr,
+            cpm: item.cpm,
+          },
+          create: {
+            id: scopedId,
+            adAccountId: accountId,
+            name: item.name,
+            status: item.status,
+            budgetType: "CBO",
+            budget: item.budget,
+            spend: item.spend,
+            impressions: item.impressions,
+            clicks: item.clicks,
+            messagingConversations: item.messagingConversations,
+            conversions: item.conversions,
+            revenue: item.revenue,
+            cpa: item.cpa,
+            roas: item.roas,
+            frequency: item.frequency,
+            ctr: item.ctr,
+            cpm: item.cpm,
+          },
+        });
+      })
+    );
+  }
+}
+
+/**
+ * Đồng bộ hàng loạt nhiều tài khoản quảng cáo bằng Meta Graph Batch API
+ * (gom tới 20 TKQC vào 1 HTTP POST duy nhất + lọc spend > 0 trên server Meta + tự điều tốc theo header Usage).
+ */
+export async function syncFacebookCampaignsBatch(
+  adAccountIds: string[],
+  datePresetOrOptions: FbDatePreset | FbSyncOptions = "today"
+): Promise<{
+  syncedAccounts: number;
+  totalCampaigns: number;
+  errors: string[];
+}> {
+  if (adAccountIds.length === 0) {
+    return { syncedAccounts: 0, totalCampaigns: 0, errors: [] };
+  }
+
+  const opts: FbSyncOptions =
+    typeof datePresetOrOptions === "string"
+      ? { datePreset: datePresetOrOptions }
+      : datePresetOrOptions || {};
+
+  const safePreset: FbDatePreset =
+    opts.datePreset && ALLOWED_DATE_PRESETS.has(opts.datePreset) ? opts.datePreset : "today";
+  const hasCustomRange = Boolean(
+    opts.since &&
+      opts.until &&
+      /^\d{4}-\d{2}-\d{2}$/.test(opts.since) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(opts.until)
+  );
+
+  const accounts = await db.adAccount.findMany({
+    where: {
+      id: { in: adAccountIds },
+      fbAccountId: { not: null },
+      accessToken: { not: null },
+    },
+    select: {
+      id: true,
+      name: true,
+      fbAccountId: true,
+      accessToken: true,
+    },
+  });
+
+  if (accounts.length === 0) {
+    return { syncedAccounts: 0, totalCampaigns: 0, errors: [] };
+  }
+
+  // Nhóm các TKQC dùng chung Access Token để gom vào cùng 1 Meta Batch HTTP POST
+  const tokenGroups = new Map<string, typeof accounts>();
+  const errors: string[] = [];
+
+  for (const acc of accounts) {
+    if (!acc.accessToken || !acc.fbAccountId) continue;
+    const plain = decryptToken(acc.accessToken);
+    if (!plain) {
+      errors.push(`${acc.name}: Không thể giải mã Access Token.`);
+      continue;
+    }
+    const list = tokenGroups.get(plain) || [];
+    list.push(acc);
+    tokenGroups.set(plain, list);
+  }
+
+  const timeQuery = hasCustomRange
+    ? `time_range=${encodeURIComponent(JSON.stringify({ since: opts.since, until: opts.until }))}`
+    : `date_preset=${encodeURIComponent(safePreset)}`;
+  const insightsFields =
+    "campaign_id,campaign_name,spend,impressions,clicks,frequency,ctr,cpm,actions,action_values";
+  const fallbackOrderValue = Number(process.env.DEFAULT_ORDER_VALUE_VND || 120000);
+
+  let syncedAccounts = 0;
+  let totalCampaigns = 0;
+
+  const META_BATCH_SIZE = 20;
+
+  for (const [plainToken, groupAccounts] of tokenGroups.entries()) {
+    for (let i = 0; i < groupAccounts.length; i += META_BATCH_SIZE) {
+      const chunk = groupAccounts.slice(i, i + META_BATCH_SIZE);
+      const relativeUrls = chunk.map((acc) => {
+        const fbId = acc.fbAccountId!.startsWith("act_")
+          ? acc.fbAccountId!
+          : `act_${acc.fbAccountId!}`;
+        return (
+          `${fbId}/insights?level=campaign&${timeQuery}` +
+          `&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
+          `&fields=${encodeURIComponent(insightsFields)}&limit=1000`
+        );
+      });
+
+      const batchRes = await executeMetaBatchGet(plainToken, relativeUrls);
+
+      if (!batchRes.ok) {
+        // Fallback gọi lẻ từng TK nếu cả batch lỗi
+        const fallbackResults = await Promise.all(
+          chunk.map((acc) => syncFacebookCampaignsDetailed(acc.id, opts))
+        );
+        for (let k = 0; k < fallbackResults.length; k++) {
+          const r = fallbackResults[k];
+          if (r.ok) {
+            syncedAccounts++;
+            totalCampaigns += r.syncedCount;
+          } else if (r.error) {
+            errors.push(`${chunk[k].name}: ${r.error}`);
+          }
+        }
+        continue;
+      }
+
+      // Xử lý dữ liệu trả về & ghi DB song song theo lô 5 TK để tối ưu NeonDB pool
+      const dbJobs: Array<() => Promise<void>> = [];
+
+      for (let k = 0; k < chunk.length; k++) {
+        const acc = chunk[k];
+        const sub = batchRes.responses[k];
+
+        if (!sub || !sub.ok) {
+          // Nếu 1 TK đơn lẻ trong batch bị rate-limit hoặc lỗi tạm thời -> thử gọi lẻ 1 lần
+          if (sub?.isRateLimit || (sub && sub.code >= 500)) {
+            dbJobs.push(async () => {
+              const retry = await syncFacebookCampaignsDetailed(acc.id, opts);
+              if (retry.ok) {
+                syncedAccounts++;
+                totalCampaigns += retry.syncedCount;
+              } else if (retry.error) {
+                errors.push(`${acc.name}: ${retry.error}`);
+              }
+            });
+          } else {
+            errors.push(
+              `${acc.name}: ${sub?.data?.error?.message || `Meta API HTTP ${sub?.code ?? 500}`}`
+            );
+          }
+          continue;
+        }
+
+        dbJobs.push(async () => {
+          const allInsightRows: RawInsightRow[] = Array.isArray(sub.data?.data)
+            ? [...sub.data.data]
+            : [];
+
+          let nextUrl: string | null = sub.data?.paging?.next || null;
+          let guard = 0;
+          while (nextUrl && guard < 10) {
+            guard++;
+            const pageRes = await fetchMetaJsonWithRetry(nextUrl);
+            if (!pageRes.ok) break;
+            if (Array.isArray(pageRes.data?.data)) {
+              allInsightRows.push(...pageRes.data.data);
+            }
+            nextUrl = pageRes.data?.paging?.next || null;
+          }
+
+          const { items } = parseRawInsightRowsForSync(allInsightRows, fallbackOrderValue);
+          await persistAccountCampaignsToDb(acc.id, items);
+          syncedAccounts++;
+          totalCampaigns += items.length;
+        });
+      }
+
+      const DB_CONCURRENCY = 5;
+      for (let j = 0; j < dbJobs.length; j += DB_CONCURRENCY) {
+        await Promise.all(dbJobs.slice(j, j + DB_CONCURRENCY).map((fn) => fn()));
+      }
+    }
+  }
+
+  return { syncedAccounts, totalCampaigns, errors };
+}
+
 export function extractRawFbCampaignId(dbCampaignId: string): string {
   const idx = dbCampaignId.indexOf("_");
   return idx >= 0 ? dbCampaignId.slice(idx + 1) : dbCampaignId;
@@ -779,7 +1254,8 @@ export async function fetchFacebookCampaignInsightsForRange(
   const fields = "campaign_id,campaign_name,spend,actions";
   const firstUrl =
     `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
-    `?level=campaign&${timeQuery}&fields=${encodeURIComponent(fields)}&limit=500` +
+    `?level=campaign&${timeQuery}&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
+    `&fields=${encodeURIComponent(fields)}&limit=1000` +
     `&access_token=${encodeURIComponent(plainToken)}`;
 
   const firstRes = await fetchMetaJsonWithRetry(firstUrl);
@@ -840,6 +1316,177 @@ export async function fetchFacebookCampaignInsightsForRange(
   }
 
   return { ok: true, items };
+}
+
+/**
+ * Quét nhanh insights theo khung ngày cho hàng loạt TKQC bằng Meta Graph Batch API
+ * (gom tới 25 TKQC trong 1 HTTP POST duy nhất + chỉ lấy 4 trường nhẹ + lọc spend > 0 trên server Meta).
+ */
+export async function fetchFacebookCampaignInsightsBatch(
+  adAccounts: Array<{
+    id: string;
+    fbAccountId: string | null;
+    name: string;
+    currency: string;
+    accessToken: string | null;
+  }>,
+  since: string,
+  until: string
+): Promise<{
+  items: CampaignInsightSnapshotItem[];
+  syncedAccounts: number;
+  syncErrors: number;
+  firstError?: string;
+}> {
+  const items: CampaignInsightSnapshotItem[] = [];
+  let syncedAccounts = 0;
+  let syncErrors = 0;
+  let firstError: string | undefined;
+
+  if (adAccounts.length === 0) {
+    return { items, syncedAccounts, syncErrors };
+  }
+
+  const tokenGroups = new Map<string, typeof adAccounts>();
+  for (const acc of adAccounts) {
+    if (!acc.fbAccountId || !acc.accessToken) {
+      syncErrors++;
+      if (!firstError) firstError = "Thiếu fbAccountId hoặc Access Token.";
+      continue;
+    }
+    const plain = decryptToken(acc.accessToken);
+    if (!plain) {
+      syncErrors++;
+      if (!firstError) firstError = "Không giải mã được Access Token.";
+      continue;
+    }
+    const list = tokenGroups.get(plain) || [];
+    list.push(acc);
+    tokenGroups.set(plain, list);
+  }
+
+  const timeQuery = `time_range=${encodeURIComponent(JSON.stringify({ since, until }))}`;
+  const fields = "campaign_id,campaign_name,spend,actions";
+  const META_BATCH_SIZE = 25;
+
+  const parseRows = (
+    rows: RawInsightRow[],
+    acc: (typeof adAccounts)[number],
+    fbAccountId: string
+  ) => {
+    for (const row of rows) {
+      if (!row.campaign_id) continue;
+      const spend = parseFloat(row.spend || "0") || 0;
+      const actions = row.actions || [];
+      const messagingAction =
+        actions.find((a) => a.action_type === "onsite_conversion.messaging_conversation_started_7d") ||
+        actions.find((a) => a.action_type === "messaging_conversation_started_7d");
+      const messagingConversations = messagingAction
+        ? parseInt(messagingAction.value || "0", 10) || 0
+        : 0;
+
+      const checkoutAction =
+        actions.find((a) => a.action_type === "omni_initiated_checkout") ||
+        actions.find((a) => a.action_type === "initiate_checkout") ||
+        actions.find((a) => a.action_type === "offsite_conversion.fb_pixel_initiate_checkout") ||
+        actions.find((a) => a.action_type === "onsite_conversion.initiate_checkout") ||
+        actions.find((a) => a.action_type === "app_custom_event.fb_mobile_initiated_checkout");
+      const conversions = checkoutAction ? parseInt(checkoutAction.value || "0", 10) || 0 : 0;
+
+      if (spend > 0 || messagingConversations > 0 || conversions > 0) {
+        items.push({
+          campaignId: row.campaign_id,
+          campaignName: row.campaign_name || `Campaign ${row.campaign_id}`,
+          adAccountId: acc.id,
+          fbAccountId,
+          adAccountName: acc.name,
+          currency: acc.currency || "VND",
+          spend,
+          messagingConversations,
+          conversions,
+        });
+      }
+    }
+  };
+
+  for (const [plainToken, groupAccounts] of tokenGroups.entries()) {
+    for (let i = 0; i < groupAccounts.length; i += META_BATCH_SIZE) {
+      const chunk = groupAccounts.slice(i, i + META_BATCH_SIZE);
+      const relativeUrls = chunk.map((acc) => {
+        const fbId = acc.fbAccountId!.startsWith("act_")
+          ? acc.fbAccountId!
+          : `act_${acc.fbAccountId!}`;
+        return (
+          `${fbId}/insights?level=campaign&${timeQuery}` +
+          `&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
+          `&fields=${encodeURIComponent(fields)}&limit=1000`
+        );
+      });
+
+      const batchRes = await executeMetaBatchGet(plainToken, relativeUrls);
+
+      if (!batchRes.ok) {
+        // Fallback gọi song song từng TK nếu batch lỗi
+        const fallback = await Promise.all(
+          chunk.map((acc) => fetchFacebookCampaignInsightsForRange(acc, since, until))
+        );
+        for (const r of fallback) {
+          if (r.ok) {
+            syncedAccounts++;
+            items.push(...r.items);
+          } else {
+            syncErrors++;
+            if (!firstError && r.error) firstError = r.error;
+          }
+        }
+        continue;
+      }
+
+      for (let k = 0; k < chunk.length; k++) {
+        const acc = chunk[k];
+        const fbId = acc.fbAccountId!.startsWith("act_")
+          ? acc.fbAccountId!
+          : `act_${acc.fbAccountId!}`;
+        const sub = batchRes.responses[k];
+
+        if (!sub || !sub.ok) {
+          if (sub?.isRateLimit || (sub && sub.code >= 500)) {
+            const retry = await fetchFacebookCampaignInsightsForRange(acc, since, until);
+            if (retry.ok) {
+              syncedAccounts++;
+              items.push(...retry.items);
+            } else {
+              syncErrors++;
+              if (!firstError && retry.error) firstError = retry.error;
+            }
+          } else {
+            syncErrors++;
+            const msg = sub?.data?.error?.message || `Meta API HTTP ${sub?.code ?? 500}`;
+            if (!firstError) firstError = msg;
+          }
+          continue;
+        }
+
+        const rows: RawInsightRow[] = Array.isArray(sub.data?.data) ? [...sub.data.data] : [];
+        let nextUrl: string | null = sub.data?.paging?.next || null;
+        let guard = 0;
+        while (nextUrl && guard < 10) {
+          guard++;
+          const pageRes = await fetchMetaJsonWithRetry(nextUrl);
+          if (!pageRes.ok) break;
+          if (Array.isArray(pageRes.data?.data)) {
+            rows.push(...pageRes.data.data);
+          }
+          nextUrl = pageRes.data?.paging?.next || null;
+        }
+
+        parseRows(rows, acc, fbId);
+        syncedAccounts++;
+      }
+    }
+  }
+
+  return { items, syncedAccounts, syncErrors, firstError };
 }
 
 export type FbCampaignObjective =

@@ -243,14 +243,14 @@ export default function BranchReportsTab() {
       }
 
       setSyncProgress({ done: 0, total: accounts.length });
-      const BATCH_SIZE = 3;
+      const BATCH_SIZE = 20;
       let done = 0;
       let syncedCount = 0;
 
       for (let i = 0; i < accounts.length; i += BATCH_SIZE) {
         const batch = accounts.slice(i, i + BATCH_SIZE);
         const bodyPayload: Record<string, unknown> = {
-          accountIds: batch.map((a) => a.id),
+          adAccountIds: batch.map((a) => a.id),
           datePreset: datePreset === "custom" ? "today" : datePreset,
         };
         if (datePreset === "custom") {

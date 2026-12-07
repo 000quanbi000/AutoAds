@@ -124,6 +124,9 @@
   - Xóa file chết `components/sheet-reports/sheet-reports-client.tsx` (43 KB) và API `app/api/simulator/seed/route.ts`.
   - Gỡ nút **Reset dữ liệu mẫu** (nguy cơ xóa sạch DB thật) khỏi [settings-client.tsx](components/settings/settings-client.tsx) và [dashboard-client.tsx](components/dashboard/dashboard-client.tsx) (đổi sang nút dẫn vào `/settings` kết nối Facebook Ads).
 - **Làm gọn Sidebar** ([sidebar.tsx](components/shared/sidebar.tsx)): Tạm ẩn 3 mục đang khóa Read-Only (`Quy tắc tự động`, `Lịch trình`, `Ngân sách`) khỏi thanh điều hướng (giữ nguyên mã nguồn route để mở lại bất cứ lúc nào).
+- **Tăng tốc quét Meta Marketing API gấp 4–5 lần (Meta Graph Batch API + Adaptive Throttling)** ([lib/facebook-api.ts](lib/facebook-api.ts), [app/api/facebook/sync-all/route.ts](app/api/facebook/sync-all/route.ts), [lib/sheet-report.ts](lib/sheet-report.ts), [lib/cpa-monitor.ts](lib/cpa-monitor.ts)):
+  - Thêm `syncFacebookCampaignsBatch` (20 TKQC / 1 HTTP POST) và `fetchFacebookCampaignInsightsBatch` (25 TKQC / 1 HTTP POST) qua Meta Batch API, kèm lọc `spend > 0` ngay trên máy chủ Meta (`limit=1000`) và tự động điều tốc theo header `X-Business-Use-Case-Usage` / `X-Ad-Account-Usage`.
+  - Vá lỗi truyền sai tên tham số `accountIds` → `adAccountIds` ở [auto-sync-provider.tsx](components/providers/auto-sync-provider.tsx) và [branch-reports-tab.tsx](components/reports/branch-reports-tab.tsx) (trước đó gây đồng bộ lặp lại toàn bộ 46 TKQC nhiều lần liên tiếp), đồng thời nâng lô đồng bộ client lên `20` TK/lượt.
 
 ---
 

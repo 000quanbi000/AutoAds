@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import {
-  syncFacebookCampaignsDetailed,
+  syncFacebookCampaignsBatch,
   getTrulyActiveFacebookCampaignIds,
   extractRawFbCampaignId,
 } from "@/lib/facebook-api";
@@ -31,7 +31,7 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
   let syncedAccounts = 0;
   let syncErrors = 0;
 
-  // 1. Đồng bộ số liệu hôm nay mới nhất từ Facebook (chia lô 3 TK/lượt để không dính rate-limit)
+  // 1. Đồng bộ số liệu hôm nay mới nhất từ Facebook bằng Meta Graph Batch API (20 TK/HTTP POST)
   if (syncFromFacebook) {
     const accounts = await db.adAccount.findMany({
       where: {
@@ -42,17 +42,12 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
       select: { id: true },
     });
 
-    const BATCH_SIZE = 3;
-    for (let i = 0; i < accounts.length; i += BATCH_SIZE) {
-      const batch = accounts.slice(i, i + BATCH_SIZE);
-      const results = await Promise.all(
-        batch.map((acc) => syncFacebookCampaignsDetailed(acc.id, { datePreset: "today" }))
-      );
-      for (const r of results) {
-        if (r.ok) syncedAccounts++;
-        else syncErrors++;
-      }
-    }
+    const batchRes = await syncFacebookCampaignsBatch(
+      accounts.map((a) => a.id),
+      { datePreset: "today" }
+    );
+    syncedAccounts = batchRes.syncedAccounts;
+    syncErrors = batchRes.errors.length;
   }
 
   // 2. Chỉ lấy các chiến dịch ĐANG HOẠT ĐỘNG (status: ACTIVE) và có phát sinh chi tiêu hôm nay

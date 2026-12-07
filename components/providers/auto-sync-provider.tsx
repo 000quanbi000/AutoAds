@@ -51,7 +51,7 @@ export function AutoSyncProvider({ userRole }: { userRole: string }) {
 
       setProgress({ done: 0, total: accounts.length });
 
-      const BATCH_SIZE = 4;
+      const BATCH_SIZE = 20;
       let done = 0;
 
       for (let i = 0; i < accounts.length; i += BATCH_SIZE) {
@@ -60,7 +60,7 @@ export function AutoSyncProvider({ userRole }: { userRole: string }) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            accountIds: batch.map((a) => a.id),
+            adAccountIds: batch.map((a) => a.id),
             datePreset: "today",
           }),
         }).catch(() => {});
