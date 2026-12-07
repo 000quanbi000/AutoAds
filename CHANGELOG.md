@@ -102,6 +102,8 @@
   - **Nhân bản chiến dịch thắng:** chọn nhanh từ danh sách chiến dịch xếp hạng theo BĐTT & Chi tiêu, tự đặt tên chuẩn cú pháp `HN / TC2 - Dịch vụ - Nhân sự - Ngày` (tự động khớp 100% với Báo cáo Khung giờ, Báo cáo Cơ sở và Google Sheet).
   - **Tạo khung chiến dịch mới (Draft):** chọn mục tiêu (`Tin nhắn`, `Doanh số/BĐTT`, `Leads`, `Traffic`), `CBO/ABO`, ngân sách ngày, và link nhảy thẳng sang **Facebook Ads Manager** để duyệt & bật.
 
+- **Tự động cập nhật dữ liệu mới nhất khi mở các chức năng** ([auto-sync-provider.tsx](components/providers/auto-sync-provider.tsx), [layout.tsx](app/(dashboard)/layout.tsx)): Khi vào `/dashboard`, `/campaigns`, `/launcher`, `/budgets`, `/reports`, `/alerts`, hệ thống tự động đồng bộ ngầm toàn bộ TKQC từ Facebook (theo lô 4 TK/lượt, cooldown 3 phút chống Meta Rate Limit, kèm thanh tiến độ góc dưới phải) và tự làm mới dữ liệu ngay lập tức không cần bấm F5.
+
 ---
 
 ## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)

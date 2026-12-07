@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { DashboardShell } from "@/components/shared/dashboard-shell";
+import { AutoSyncProvider } from "@/components/providers/auto-sync-provider";
 import type { Role } from "@prisma/client";
 
 export default async function DashboardLayout({
@@ -23,6 +24,7 @@ export default async function DashboardLayout({
         image: session.user.image,
       }}
     >
+      <AutoSyncProvider userRole={session.user.role as Role} />
       {children}
     </DashboardShell>
   );

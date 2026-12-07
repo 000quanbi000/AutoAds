@@ -108,6 +108,9 @@ export default function ReportsClient() {
 
   useEffect(() => {
     fetchCampaigns();
+    const onSynced = () => fetchCampaigns();
+    window.addEventListener("autoads:synced", onSynced);
+    return () => window.removeEventListener("autoads:synced", onSynced);
   }, []);
 
   async function fetchCampaigns() {

@@ -203,6 +203,9 @@ export default function BranchReportsTab() {
 
   useEffect(() => {
     loadData();
+    const onSynced = () => loadData();
+    window.addEventListener("autoads:synced", onSynced);
+    return () => window.removeEventListener("autoads:synced", onSynced);
   }, [loadData]);
 
   // Unique owners from campaigns
