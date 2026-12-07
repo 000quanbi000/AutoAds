@@ -26,6 +26,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { GOOGLE_APPS_SCRIPT_CODE } from "@/lib/google-apps-script-template";
+import HourlyExecutiveView from "@/components/reports/hourly-executive-view";
 import { cn } from "@/lib/utils";
 
 interface ServiceRow {
@@ -122,6 +123,8 @@ export default function HourlyReportsTab() {
   const [runTargetId, setRunTargetId] = useState<string>("ALL"); // "ALL" hoặc profile.id
 
   // Entries table & filters
+  const [viewMode, setViewMode] = useState<"executive" | "rows">("executive");
+  const [execSlot, setExecSlot] = useState<"17h" | "24h">("17h");
   const [entries, setEntries] = useState<HourlyEntry[]>([]);
   const [filterStaff, setFilterStaff] = useState<string>("all");
   const [filterBranch, setFilterBranch] = useState<string>("all");
@@ -1164,7 +1167,83 @@ export default function HourlyReportsTab() {
         </div>
       )}
 
-      {/* BẢNG BÁO CÁO KHUNG GIỜ CHÍNH NGAY TRÊN APP */}
+      {/* Chuyển chế độ xem: Báo cáo Tổng hợp theo mẫu (17h / 24h) vs Bảng từng dòng Sheet */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-slate-800 bg-slate-900/80 p-1">
+          <button
+            type="button"
+            onClick={() => setViewMode("executive")}
+            className={cn(
+              "rounded-lg px-4 py-2 text-xs font-bold transition",
+              viewMode === "executive"
+                ? "bg-emerald-600 text-white shadow"
+                : "text-slate-400 hover:text-white"
+            )}
+          >
+            📊 Báo cáo Tổng hợp (17h / 24h)
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("rows")}
+            className={cn(
+              "rounded-lg px-4 py-2 text-xs font-bold transition",
+              viewMode === "rows"
+                ? "bg-blue-600 text-white shadow"
+                : "text-slate-400 hover:text-white"
+            )}
+          >
+            📋 Bảng chi tiết từng dòng (Sheet)
+          </button>
+        </div>
+
+        {viewMode === "executive" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={filterBranch}
+              onChange={(e) => setFilterBranch(e.target.value)}
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-white focus:border-blue-500 focus:outline-none"
+            >
+              <option value="all">Toàn hệ thống</option>
+              <option value="HN">Hà Nội (HN)</option>
+              <option value="HCM">TP.HCM (TC2)</option>
+            </select>
+
+            <input
+              type="date"
+              value={filterSince}
+              onChange={(e) => setFilterSince(e.target.value)}
+              className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white [color-scheme:dark]"
+            />
+            <span className="text-xs text-slate-500">→</span>
+            <input
+              type="date"
+              value={filterUntil}
+              onChange={(e) => setFilterUntil(e.target.value)}
+              className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white [color-scheme:dark]"
+            />
+          </div>
+        )}
+      </div>
+
+      {viewMode === "executive" ? (
+        <HourlyExecutiveView
+          entries={entries.filter(
+            (e) => filterBranch === "all" || (e.branch || "ALL") === filterBranch
+          )}
+          selectedSlot={execSlot}
+          onChangeSlot={setExecSlot}
+          branchLabel={
+            filterBranch === "HN"
+              ? "Hà Nội"
+              : filterBranch === "HCM"
+              ? "TP.HCM"
+              : "Toàn hệ thống"
+          }
+          sinceYmd={filterSince}
+          untilYmd={filterUntil}
+        />
+      ) : (
+      /* BẢNG BÁO CÁO KHUNG GIỜ CHÍNH NGAY TRÊN APP */
       <div className="rounded-2xl border border-slate-800 bg-[#1e293b]/60 p-5 shadow-xl backdrop-blur-md">
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
@@ -1398,6 +1477,7 @@ export default function HourlyReportsTab() {
           </table>
         </div>
       </div>
+      )}
     </div>
   );
 }

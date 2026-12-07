@@ -112,6 +112,8 @@
   - Lưu `Bot Token` (mã hóa `AES-256-GCM`) và `Chat ID` ngay tại `/settings` kèm nút **Gửi tin nhắn test ngay** (hỗ trợ fallback biến môi trường `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID`).
   - Tự động bắn tin nhắn Telegram song song cho: **Cảnh báo CPA cao / 0 BĐTT (mỗi 30p)**, **Tóm tắt chốt mốc khung giờ 17h & 24h**, và **Cảnh báo mỏi bài / lỗi thanh toán TKQC**.
 
+- **Chế độ Báo cáo Tổng hợp theo mẫu công ty (chỉ theo mốc 17h hoặc 24h)** ([hourly-executive-view.tsx](components/reports/hourly-executive-view.tsx), [hourly-reports-tab.tsx](components/reports/hourly-reports-tab.tsx)): Tự động cộng gộp theo khoảng ngày (`Từ ngày → Đến ngày`) + Cơ sở (`HN`/`TP.HCM`/`Toàn hệ thống`) đúng duy nhất mốc `17h` hoặc `24h` (không cộng trùng), hiển thị **Bảng 1: Tổng kênh Facebook theo Dịch vụ** và **Bảng 2: Lưới 2 cột chi tiết từng Nhân viên** (đủ `MSG`, `Chi phí`, `CP/MSG`, `BĐTT`, `CP/BĐTT`, `% CĐ`), kèm **Xuất Excel CSV** & **In / PDF**.
+
 ---
 
 ## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)
