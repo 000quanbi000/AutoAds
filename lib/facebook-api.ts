@@ -273,6 +273,9 @@ interface RawInsightRow {
   spend?: string;
   impressions?: string;
   clicks?: string;
+  frequency?: string;
+  ctr?: string;
+  cpm?: string;
   actions?: Array<{ action_type?: string; value?: string }>;
   action_values?: Array<{ action_type?: string; value?: string }>;
 }
@@ -337,7 +340,7 @@ export async function syncFacebookCampaignsDetailed(
       : `date_preset=${encodeURIComponent(safePreset)}`;
 
     const insightsFields =
-      "campaign_id,campaign_name,spend,impressions,clicks,actions,action_values";
+      "campaign_id,campaign_name,spend,impressions,clicks,frequency,ctr,cpm,actions,action_values";
     const firstInsightsUrl =
       `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
       `?level=campaign&${timeQuery}&fields=${encodeURIComponent(insightsFields)}&limit=500` +
@@ -410,6 +413,9 @@ export async function syncFacebookCampaignsDetailed(
         revenue: number;
         cpa: number;
         roas: number;
+        frequency: number;
+        ctr: number;
+        cpm: number;
       }
     >();
 
@@ -452,6 +458,9 @@ export async function syncFacebookCampaignsDetailed(
 
       const cpa = conversions > 0 ? Math.round(spend / conversions) : 0;
       const roas = spend > 0 ? parseFloat((revenue / spend).toFixed(2)) : 0;
+      const frequency = parseFloat(row.frequency || "0") || 0;
+      const ctr = parseFloat(row.ctr || "0") || 0;
+      const cpm = parseFloat(row.cpm || "0") || 0;
 
       const activeMeta = activeMap.get(row.campaign_id);
       mergedMap.set(row.campaign_id, {
@@ -467,6 +476,9 @@ export async function syncFacebookCampaignsDetailed(
         revenue,
         cpa,
         roas,
+        frequency,
+        ctr,
+        cpm,
       });
     }
 
@@ -486,6 +498,9 @@ export async function syncFacebookCampaignsDetailed(
           revenue: 0,
           cpa: 0,
           roas: 0,
+          frequency: 0,
+          ctr: 0,
+          cpm: 0,
         });
       }
     }
@@ -513,6 +528,9 @@ export async function syncFacebookCampaignsDetailed(
         revenue: 0,
         cpa: 0,
         roas: 0,
+        frequency: 0,
+        ctr: 0,
+        cpm: 0,
       },
     });
 
@@ -538,6 +556,9 @@ export async function syncFacebookCampaignsDetailed(
               revenue: item.revenue,
               cpa: item.cpa,
               roas: item.roas,
+              frequency: item.frequency,
+              ctr: item.ctr,
+              cpm: item.cpm,
             },
             create: {
               id: scopedId,
@@ -554,6 +575,9 @@ export async function syncFacebookCampaignsDetailed(
               revenue: item.revenue,
               cpa: item.cpa,
               roas: item.roas,
+              frequency: item.frequency,
+              ctr: item.ctr,
+              cpm: item.cpm,
             },
           });
         })
@@ -959,4 +983,148 @@ export async function createFacebookDraftCampaign(params: {
       error: error instanceof Error ? error.message : "Lỗi kết nối Meta API khi tạo chiến dịch.",
     };
   }
+}
+
+export function getFbAccountStatusLabel(code: number): {
+  label: string;
+  severity: "ok" | "warning" | "danger";
+} {
+  switch (code) {
+    case 1:
+      return { label: "Hoạt động (ACTIVE)", severity: "ok" };
+    case 2:
+      return { label: "Vô hiệu hóa (DISABLED)", severity: "danger" };
+    case 3:
+      return { label: "Nợ thẻ / Chưa thanh toán (UNSETTLED)", severity: "danger" };
+    case 7:
+      return { label: "Đang xét duyệt rủi ro (PENDING_RISK_REVIEW)", severity: "warning" };
+    case 8:
+      return { label: "Chờ quyết toán (PENDING_SETTLEMENT)", severity: "warning" };
+    case 9:
+      return { label: "Đang ân hạn thanh toán (IN_GRACE_PERIOD)", severity: "warning" };
+    case 100:
+      return { label: "Chờ đóng (PENDING_CLOSURE)", severity: "danger" };
+    case 101:
+      return { label: "Đã đóng (CLOSED)", severity: "danger" };
+    default:
+      return { label: `Trạng thái #${code}`, severity: "warning" };
+  }
+}
+
+/**
+ * Quét nhanh tình trạng sức khỏe (account_status, balance) cho toàn bộ TKQC theo lô 50 TK/request
+ */
+export async function checkAdAccountsHealthFromFacebook(ownerId?: string): Promise<{
+  checked: number;
+  unhealthy: Array<{
+    id: string;
+    fbAccountId: string;
+    name: string;
+    fbAccountStatus: number;
+    statusLabel: string;
+    severity: "ok" | "warning" | "danger";
+    balance: number;
+    currency: string;
+  }>;
+}> {
+  const accounts = await db.adAccount.findMany({
+    where: {
+      ...(ownerId ? { ownerId } : {}),
+      fbAccountId: { not: null },
+      accessToken: { not: null },
+    },
+    select: {
+      id: true,
+      fbAccountId: true,
+      name: true,
+      currency: true,
+      accessToken: true,
+    },
+  });
+
+  // Gom theo token để gọi batch /?ids=act_1,act_2... (tối đa 50 TK mỗi request)
+  const byToken = new Map<string, typeof accounts>();
+  for (const acc of accounts) {
+    const plain = decryptToken(acc.accessToken);
+    if (!plain) continue;
+    const list = byToken.get(plain) || [];
+    list.push(acc);
+    byToken.set(plain, list);
+  }
+
+  let checked = 0;
+  const unhealthyMap = new Map<
+    string,
+    {
+      id: string;
+      fbAccountId: string;
+      name: string;
+      fbAccountStatus: number;
+      statusLabel: string;
+      severity: "ok" | "warning" | "danger";
+      balance: number;
+      currency: string;
+    }
+  >();
+
+  for (const [plainToken, accList] of byToken.entries()) {
+    const CHUNK = 50;
+    for (let i = 0; i < accList.length; i += CHUNK) {
+      const batch = accList.slice(i, i + CHUNK);
+      const actIds = batch.map((a) =>
+        a.fbAccountId!.startsWith("act_") ? a.fbAccountId! : `act_${a.fbAccountId}`
+      );
+      const url =
+        `https://graph.facebook.com/${FB_GRAPH_VERSION}/` +
+        `?ids=${encodeURIComponent(Array.from(new Set(actIds)).join(","))}` +
+        `&fields=id,name,account_status,balance,currency` +
+        `&access_token=${encodeURIComponent(plainToken)}`;
+
+      const res = await fetchMetaJsonWithRetry(url, 1);
+      if (!res.ok || !res.data) continue;
+
+      for (const acc of batch) {
+        const actId = acc.fbAccountId!.startsWith("act_")
+          ? acc.fbAccountId!
+          : `act_${acc.fbAccountId}`;
+        const info = res.data[actId];
+        if (!info) continue;
+        checked++;
+
+        const statusCode = Number(info.account_status || 1);
+        const currency = info.currency || acc.currency || "VND";
+        const balance = fromFbBudget(info.balance, currency);
+
+        await db.adAccount
+          .update({
+            where: { id: acc.id },
+            data: {
+              fbAccountStatus: statusCode,
+              status: statusCode === 1 ? "ACTIVE" : "PAUSED",
+              balance,
+            },
+          })
+          .catch(() => {});
+
+        if (statusCode !== 1) {
+          const meta = getFbAccountStatusLabel(statusCode);
+          unhealthyMap.set(actId, {
+            id: acc.id,
+            fbAccountId: actId,
+            name: info.name || acc.name,
+            fbAccountStatus: statusCode,
+            statusLabel: meta.label,
+            severity: meta.severity,
+            balance,
+            currency,
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    checked,
+    unhealthy: Array.from(unhealthyMap.values()),
+  };
 }

@@ -5,6 +5,7 @@ import {
   extractRawFbCampaignId,
 } from "@/lib/facebook-api";
 import { sendCpaMonitorEmail, type CpaViolationItem } from "@/lib/notifications";
+import { sendCpaAlertToTelegram } from "@/lib/telegram";
 
 export const DEFAULT_HIGH_CPA_VND = Number(process.env.ALERT_HIGH_CPA_VND || 700000);
 export const DEFAULT_NO_PURCHASE_SPEND_VND = Number(
@@ -346,6 +347,13 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
       sentToList.length > 0
         ? { sent: true, to: Array.from(new Set(sentToList)).join(", ") }
         : { sent: false, reason: errorReasons[0] || "Không có người nhận phù hợp." };
+
+    // Gửi song song sang Telegram Bot (nếu đã cấu hình bật)
+    await sendCpaAlertToTelegram(
+      violations,
+      { highCpaVnd, noPurchaseSpendVnd },
+      options.ownerId
+    ).catch(() => {});
   }
 
   await db.systemLog.create({

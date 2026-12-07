@@ -104,6 +104,14 @@
 
 - **Tự động cập nhật dữ liệu mới nhất khi mở các chức năng** ([auto-sync-provider.tsx](components/providers/auto-sync-provider.tsx), [layout.tsx](app/(dashboard)/layout.tsx)): Khi vào `/dashboard`, `/campaigns`, `/launcher`, `/budgets`, `/reports`, `/alerts`, hệ thống tự động đồng bộ ngầm toàn bộ TKQC từ Facebook (theo lô 4 TK/lượt, cooldown 3 phút chống Meta Rate Limit, kèm thanh tiến độ góc dưới phải) và tự làm mới dữ liệu ngay lập tức không cần bấm F5.
 
+### 10. Phát hiện Mỏi bài (Creative Fatigue), Sức khỏe TKQC & Cảnh báo Telegram Bot (2026-12-07)
+- **Chỉ số Mỏi bài & Sức khỏe TKQC** ([schema.prisma](prisma/schema.prisma), [lib/facebook-api.ts](lib/facebook-api.ts), [app/api/health-scan/route.ts](app/api/health-scan/route.ts), [health-monitor-panel.tsx](components/alerts/health-monitor-panel.tsx)):
+  - Tự động kéo thêm `frequency`, `ctr`, `cpm` trong cùng 1 lần gọi Insights (không tốn thêm quota API).
+  - Gắn bảng **Sức khỏe TKQC & Phát hiện Mỏi bài** ngay đầu trang `/alerts`: tự động phát hiện chiến dịch tần suất cao (`Frequency ≥ 2.2` / `≥ 3.5`, CTR tụt) và quét nhanh trạng thái TKQC (`DISABLED`, `UNSETTLED`, `IN_GRACE_PERIOD`, `PENDING_RISK_REVIEW`...) theo lô 50 TK/request.
+- **Tích hợp Telegram Bot** ([lib/telegram.ts](lib/telegram.ts), [app/api/telegram/route.ts](app/api/telegram/route.ts), [telegram-card.tsx](components/settings/telegram-card.tsx)):
+  - Lưu `Bot Token` (mã hóa `AES-256-GCM`) và `Chat ID` ngay tại `/settings` kèm nút **Gửi tin nhắn test ngay** (hỗ trợ fallback biến môi trường `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID`).
+  - Tự động bắn tin nhắn Telegram song song cho: **Cảnh báo CPA cao / 0 BĐTT (mỗi 30p)**, **Tóm tắt chốt mốc khung giờ 17h & 24h**, và **Cảnh báo mỏi bài / lỗi thanh toán TKQC**.
+
 ---
 
 ## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)

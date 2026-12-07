@@ -4,6 +4,7 @@ import {
   extractRawFbCampaignId,
   type CampaignInsightSnapshotItem,
 } from "@/lib/facebook-api";
+import { sendHourlySummaryToTelegram } from "@/lib/telegram";
 
 export interface ServiceKeywordRule {
   serviceName: string;
@@ -1050,6 +1051,16 @@ export async function runScheduledSheetReports(
       },
     });
     results.push(res);
+  }
+
+  // Gửi tóm tắt chốt mốc 17h / 24h sang Telegram Bot (nếu đã bật)
+  const succeededResults = results.filter((r) => r.ok && r.items.length > 0);
+  if (succeededResults.length > 0) {
+    await sendHourlySummaryToTelegram({
+      timeSlot,
+      dateStr: ymdToDmy(resolvedDateYmd),
+      results: succeededResults,
+    }).catch(() => {});
   }
 
   return {

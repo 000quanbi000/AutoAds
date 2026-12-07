@@ -94,6 +94,7 @@ model User {
   alertRecipients AlertRecipient[]
   sheetConfigs    SheetReportConfig[]
   hourlyReports   HourlyServiceReport[]
+  telegramConfig  TelegramConfig?
 
   @@map("users")
 }
@@ -171,8 +172,9 @@ model AdAccount {
   ownerId     String?         // Nhân sự sở hữu / kết nối tài khoản BM này
   fbAccountId String?         // Mã ID thật trên Facebook (act_xxx)
   name        String          // Ví dụ: "BM 01 - Chính", "BM 02 - Dự phòng"
-  status      AdAccountStatus @default(ACTIVE)
-  balance     Float           @default(0)     // Số dư tài khoản quảng cáo
+  status          AdAccountStatus @default(ACTIVE)
+  fbAccountStatus Int             @default(1) // Meta account_status: 1=ACTIVE, 2=DISABLED, 3=UNSETTLED, 9=IN_GRACE_PERIOD
+  balance         Float           @default(0)     // Số dư tài khoản quảng cáo
   currency    String          @default("VND")  // Tiền tệ (VND, USD)
   accessToken String?         @db.Text        // Token dài hạn quảng cáo (mã hóa AES-256-GCM)
   createdAt   DateTime        @default(now())
@@ -202,6 +204,9 @@ model Campaign {
   revenue      Float          @default(0)     // Doanh thu hôm nay
   cpa          Float          @default(0)     // CPA hôm nay
   roas         Float          @default(0)     // ROAS hôm nay
+  frequency    Float          @default(0)     // Tần suất hiển thị (phát hiện mỏi bài Creative Fatigue)
+  ctr          Float          @default(0)     // Tỷ lệ nhấp (%)
+  cpm          Float          @default(0)     // Chi phí / 1.000 lượt hiển thị
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
@@ -387,4 +392,22 @@ model HourlyServiceReport {
   @@index([ownerId, reportDate])
   @@index([reportDate, timeSlot])
   @@map("hourly_service_reports")
+}
+
+// ── BẢNG CẤU HÌNH TELEGRAM BOT NHẬN CẢNH BÁO & BÁO CÁO NHANH ──
+model TelegramConfig {
+  id            String   @id @default(cuid())
+  ownerId       String   @unique
+  enabled       Boolean  @default(true)
+  botToken      String   @db.Text // Mã hóa AES-256-GCM
+  chatId        String   // ID nhóm hoặc cá nhân Telegram (VD: -1001234567890)
+  notifyCpa     Boolean  @default(true) // Gửi cảnh báo CPA cao / 0 BĐTT mỗi 30p
+  notifyHourly  Boolean  @default(true) // Gửi tóm tắt chốt mốc 17h & 24h
+  notifyHealth  Boolean  @default(true) // Gửi cảnh báo mỏi bài (Frequency) & lỗi TKQC
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@map("telegram_configs")
 }

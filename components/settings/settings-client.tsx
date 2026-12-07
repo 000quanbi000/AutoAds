@@ -21,6 +21,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import TwoFactorCard from "@/components/settings/two-factor-card";
+import TelegramCard from "@/components/settings/telegram-card";
 
 interface ConnectedAccount {
   id: string;
@@ -506,6 +507,7 @@ export default function SettingsClient({
 
       {/* ── PHẦN 1: TRUNG TÂM KẾT NỐI FACEBOOK ADS THẬT ── */}
       <TwoFactorCard />
+      <TelegramCard />
 
       <div className="bg-[#1e293b]/50 backdrop-blur-md rounded-2xl border border-blue-900/50 p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
