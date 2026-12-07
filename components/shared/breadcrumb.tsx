@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 const ROUTE_LABELS: Record<string, string> = {
   dashboard: "Tổng quan",
   campaigns: "Chiến dịch",
+  launcher: "Lên Camp nhanh",
   rules: "Quy tắc tự động",
   schedules: "Lịch trình",
   budgets: "Ngân sách",

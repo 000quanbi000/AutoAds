@@ -2,6 +2,7 @@
   "sidebar": {
     "dashboard": "Dashboard",
     "campaigns": "Campaigns",
+    "launcher": "Quick Launcher",
     "rules": "Automation Rules",
     "schedules": "Schedules",
     "budgets": "Budgets",

@@ -817,3 +817,146 @@ export async function fetchFacebookCampaignInsightsForRange(
 
   return { ok: true, items };
 }
+
+export type FbCampaignObjective =
+  | "OUTCOME_ENGAGEMENT"
+  | "OUTCOME_SALES"
+  | "OUTCOME_LEADS"
+  | "OUTCOME_TRAFFIC";
+
+/**
+ * Nhân bản chiến dịch thắng trực tiếp trên Facebook (luôn tạo ở trạng thái PAUSED để đảm bảo an toàn 100%).
+ * Hỗ trợ deep_copy=true để sao chép toàn bộ AdSet, Target, Pixel, Bài viết Creative.
+ */
+export async function cloneFacebookCampaignPaused(params: {
+  sourceCampaignId: string;
+  encryptedAccessToken: string;
+  newName: string;
+  deepCopy?: boolean;
+  newDailyBudget?: number; // Chỉ áp dụng nếu > 0 và camp là CBO
+  currency?: string;
+}): Promise<{ ok: boolean; newCampaignId?: string; error?: string }> {
+  try {
+    const plainToken = decryptToken(params.encryptedAccessToken);
+    if (!plainToken) {
+      return { ok: false, error: "Không giải mã được Access Token." };
+    }
+
+    const rawSourceId = extractRawFbCampaignId(params.sourceCampaignId);
+    const copyUrl = `https://graph.facebook.com/${FB_GRAPH_VERSION}/${rawSourceId}/copies`;
+
+    const formBody = new URLSearchParams();
+    formBody.set("access_token", plainToken);
+    formBody.set("status_option", "PAUSED");
+    formBody.set("deep_copy", params.deepCopy !== false ? "true" : "false");
+
+    const copyRes = await fetch(copyUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: formBody.toString(),
+    });
+    const copyData = await copyRes.json().catch(() => ({}));
+
+    if (!copyRes.ok || !copyData.copied_campaign_id) {
+      return {
+        ok: false,
+        error:
+          copyData?.error?.error_user_msg ||
+          copyData?.error?.message ||
+          `Lỗi nhân bản chiến dịch Facebook (HTTP ${copyRes.status})`,
+      };
+    }
+
+    const newCampaignId = String(copyData.copied_campaign_id);
+
+    // Đổi tên chuẩn cú pháp công ty (và cập nhật ngân sách CBO nếu người dùng yêu cầu)
+    const updateBody = new URLSearchParams();
+    updateBody.set("access_token", plainToken);
+    updateBody.set("name", params.newName);
+    updateBody.set("status", "PAUSED");
+    if (params.newDailyBudget && params.newDailyBudget > 0) {
+      updateBody.set(
+        "daily_budget",
+        String(toFbBudget(params.newDailyBudget, params.currency || "VND"))
+      );
+    }
+
+    const updateUrl = `https://graph.facebook.com/${FB_GRAPH_VERSION}/${newCampaignId}`;
+    await fetch(updateUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: updateBody.toString(),
+    }).catch(() => {});
+
+    return { ok: true, newCampaignId };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Lỗi kết nối Meta API khi nhân bản.",
+    };
+  }
+}
+
+/**
+ * Tạo mới khung chiến dịch trên Facebook ở trạng thái PAUSED (an toàn 100%, không tự chạy tiêu tiền).
+ */
+export async function createFacebookDraftCampaign(params: {
+  fbAccountId: string;
+  encryptedAccessToken: string;
+  name: string;
+  objective: FbCampaignObjective;
+  budgetType: "CBO" | "ABO";
+  dailyBudget?: number;
+  currency?: string;
+}): Promise<{ ok: boolean; newCampaignId?: string; error?: string }> {
+  try {
+    const plainToken = decryptToken(params.encryptedAccessToken);
+    if (!plainToken) {
+      return { ok: false, error: "Không giải mã được Access Token." };
+    }
+
+    const actId = params.fbAccountId.startsWith("act_")
+      ? params.fbAccountId
+      : `act_${params.fbAccountId}`;
+    const url = `https://graph.facebook.com/${FB_GRAPH_VERSION}/${actId}/campaigns`;
+
+    const formBody = new URLSearchParams();
+    formBody.set("access_token", plainToken);
+    formBody.set("name", params.name);
+    formBody.set("objective", params.objective);
+    formBody.set("status", "PAUSED");
+    formBody.set("special_ad_categories", JSON.stringify([]));
+
+    if (params.budgetType === "CBO" && params.dailyBudget && params.dailyBudget > 0) {
+      formBody.set(
+        "daily_budget",
+        String(toFbBudget(params.dailyBudget, params.currency || "VND"))
+      );
+      formBody.set("bid_strategy", "LOWEST_COST_WITHOUT_CAP");
+    }
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: formBody.toString(),
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || !data.id) {
+      return {
+        ok: false,
+        error:
+          data?.error?.error_user_msg ||
+          data?.error?.message ||
+          `Lỗi tạo chiến dịch Facebook (HTTP ${res.status})`,
+      };
+    }
+
+    return { ok: true, newCampaignId: String(data.id) };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Lỗi kết nối Meta API khi tạo chiến dịch.",
+    };
+  }
+}

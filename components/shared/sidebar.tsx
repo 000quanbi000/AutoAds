@@ -8,6 +8,7 @@ import { useLanguage } from "@/components/providers/language-provider";
 import {
   LayoutDashboard,
   TrendingUp,
+  Rocket,
   Sliders,
   Clock,
   DollarSign,
@@ -38,6 +39,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { labelKey: "sidebar.dashboard", href: "/dashboard", icon: LayoutDashboard },
   { labelKey: "sidebar.campaigns", href: "/campaigns", icon: TrendingUp },
+  { labelKey: "sidebar.launcher", href: "/launcher", icon: Rocket, roles: ["ADMIN", "USER"] },
   { labelKey: "sidebar.rules", href: "/rules", icon: Sliders },
   { labelKey: "sidebar.schedules", href: "/schedules", icon: Clock },
   { labelKey: "sidebar.budgets", href: "/budgets", icon: DollarSign },

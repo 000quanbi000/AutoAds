@@ -95,6 +95,13 @@
   - Cho phép bật/tắt 2FA bằng quét mã QR ngay trong `/settings`; mã bí mật 2FA được mã hóa `AES-256-GCM` trước khi lưu DB; màn hình `/login` tự động chuyển sang bước nhập mã 6 số nếu tài khoản đã bật 2FA.
 - **Tự động quét lỗ hổng & chống lộ Token trên GitHub Actions** ([.github/workflows/security-scan.yml](.github/workflows/security-scan.yml)): Tích hợp **Gitleaks** (phát hiện lộ token/secret) và **Semgrep** (SAST OWASP Top 10 / Next.js) chạy tự động mỗi lần push/PR và định kỳ sáng thứ 2 hàng tuần.
 
+### 9. Lên Camp & Nhân Bản Nhanh chuẩn cú pháp công ty (`/launcher`) (2026-12-07)
+- Thêm 2 hàm an toàn trong [lib/facebook-api.ts](lib/facebook-api.ts): `cloneFacebookCampaignPaused` (`POST /{id}/copies` hỗ trợ `deep_copy=true` giữ nguyên AdSet, Target, Pixel & Bài viết) và `createFacebookDraftCampaign` (`POST /{act_xxx}/campaigns`) — **100% luôn tạo ở trạng thái `PAUSED`** để đảm bảo an toàn không tự tiêu tiền.
+- Tạo API [app/api/facebook/launch/route.ts](app/api/facebook/launch/route.ts) (có rate-limit, kiểm tra quyền `ownerId`, tạo hàng loạt 1–5 camp/lượt, lưu DB & ghi `SystemLog`).
+- Tạo trang `/launcher` ([launcher-client.tsx](components/launcher/launcher-client.tsx)) gắn trên Sidebar:
+  - **Nhân bản chiến dịch thắng:** chọn nhanh từ danh sách chiến dịch xếp hạng theo BĐTT & Chi tiêu, tự đặt tên chuẩn cú pháp `HN / TC2 - Dịch vụ - Nhân sự - Ngày` (tự động khớp 100% với Báo cáo Khung giờ, Báo cáo Cơ sở và Google Sheet).
+  - **Tạo khung chiến dịch mới (Draft):** chọn mục tiêu (`Tin nhắn`, `Doanh số/BĐTT`, `Leads`, `Traffic`), `CBO/ABO`, ngân sách ngày, và link nhảy thẳng sang **Facebook Ads Manager** để duyệt & bật.
+
 ---
 
 ## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)
