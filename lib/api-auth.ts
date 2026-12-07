@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { canEdit } from "@/lib/permissions";
+import { safeEqual } from "@/lib/crypto";
 
 export async function requireAuth() {
   const session = await auth();
@@ -64,11 +65,32 @@ export function getCampaignOwnerWhere(session: { user: { id: string; role: strin
     : { adAccount: { ownerId: session.user.id } };
 }
 
-export async function requireCronOrEditor(request: Request) {
+/**
+ * Xác thực CRON_SECRET bằng timingSafeEqual (chống Timing Attack).
+ */
+export function verifyCronSecret(request: Request): boolean {
   const cronSecret = process.env.CRON_SECRET;
-  const authHeader = request.headers.get("authorization");
+  if (!cronSecret) return false;
 
-  if (cronSecret && authHeader === `Bearer ${cronSecret}`) {
+  const authHeader = request.headers.get("authorization") || "";
+  if (authHeader.startsWith("Bearer ")) {
+    const provided = authHeader.slice(7).trim();
+    if (safeEqual(provided, cronSecret)) return true;
+  }
+
+  try {
+    const { searchParams } = new URL(request.url);
+    const querySecret = searchParams.get("secret") || "";
+    if (querySecret && safeEqual(querySecret, cronSecret)) return true;
+  } catch {
+    // ignore invalid URL
+  }
+
+  return false;
+}
+
+export async function requireCronOrEditor(request: Request) {
+  if (verifyCronSecret(request)) {
     return { isCron: true, session: null, errorResponse: null };
   }
 

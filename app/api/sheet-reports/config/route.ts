@@ -1,7 +1,19 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAuth, requireEditor, isAdminRole } from "@/lib/api-auth";
+import { encryptToken } from "@/lib/crypto";
 import { parseServiceRules } from "@/lib/sheet-report";
+
+function isAllowedAppsScriptUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "script.google.com" || host === "script.googleusercontent.com";
+  } catch {
+    return false;
+  }
+}
 
 export async function GET(request: Request) {
   try {
@@ -23,6 +35,9 @@ export async function GET(request: Request) {
 
     const profiles = rawProfiles.map((p) => ({
       ...p,
+      // Không bao giờ trả webhookSecret gốc ra trình duyệt
+      webhookSecret: "",
+      hasWebhookSecret: Boolean(p.webhookSecret),
       services: parseServiceRules(p.services),
     }));
 
@@ -93,12 +108,17 @@ export async function POST(request: Request) {
     const appendIfMissing = Boolean(body.appendIfMissing);
     const services = parseServiceRules(body.services);
 
-    if (webhookUrl && !webhookUrl.startsWith("https://")) {
+    if (webhookUrl && !isAllowedAppsScriptUrl(webhookUrl)) {
       return NextResponse.json(
-        { error: "Đường link Apps Script Web App phải bắt đầu bằng https://." },
+        {
+          error:
+            "Đường link Apps Script Web App không hợp lệ (chỉ chấp nhận https://script.google.com/...).",
+        },
         { status: 400 }
       );
     }
+
+    const encryptedWebhookSecret = webhookSecret ? encryptToken(webhookSecret) : null;
 
     let saved;
     if (configId) {
@@ -118,7 +138,8 @@ export async function POST(request: Request) {
           branchFilter,
           enabled,
           webhookUrl,
-          webhookSecret,
+          // Nếu để trống khi cập nhật thì giữ nguyên secret đã mã hóa cũ
+          webhookSecret: encryptedWebhookSecret ?? existing.webhookSecret,
           sheetTabName,
           staffLabel,
           sourceLabel,
@@ -137,7 +158,7 @@ export async function POST(request: Request) {
           branchFilter,
           enabled,
           webhookUrl,
-          webhookSecret,
+          webhookSecret: encryptedWebhookSecret,
           sheetTabName,
           staffLabel,
           sourceLabel,
@@ -164,6 +185,8 @@ export async function POST(request: Request) {
       success: true,
       config: {
         ...saved,
+        webhookSecret: "",
+        hasWebhookSecret: Boolean(saved.webhookSecret),
         services: parseServiceRules(saved.services),
       },
     });

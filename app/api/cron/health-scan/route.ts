@@ -1,24 +1,15 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { verifyCronSecret } from "@/lib/api-auth";
 import { checkAdAccountsHealthFromFacebook } from "@/lib/facebook-api";
 import { buildHealthSnapshot } from "@/lib/health-snapshot";
 import { sendHealthAlertToTelegram } from "@/lib/telegram";
 
 export const maxDuration = 60;
 
-function isAuthorizedCron(request: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const authHeader = request.headers.get("authorization") || "";
-  if (authHeader === `Bearer ${secret}`) return true;
-  const { searchParams } = new URL(request.url);
-  if (searchParams.get("secret") === secret) return true;
-  return false;
-}
-
 export async function GET(request: Request) {
   try {
-    const authorizedByCron = isAuthorizedCron(request);
+    const authorizedByCron = verifyCronSecret(request);
     if (!authorizedByCron) {
       const session = await auth();
       if (!session?.user || session.user.role !== "ADMIN") {

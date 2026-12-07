@@ -1,6 +1,31 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "crypto";
 
 const ENCRYPTED_PREFIX = "enc:v1:";
+
+/**
+ * So sánh chuỗi bí mật theo thời gian hằng số (chống Timing Attack khi xác thực CRON_SECRET / Webhook Secret).
+ */
+export function safeEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Tự động che dấu mọi API Key / Access Token / Bot Token nhạy cảm khỏi log hoặc thông báo lỗi.
+ */
+export function redactSecrets(input: unknown): string {
+  const raw =
+    input instanceof Error ? input.message : typeof input === "string" ? input : String(input ?? "");
+  return raw
+    .replace(/access_token=[^&\s"']+/gi, "access_token=[REDACTED]")
+    .replace(/secret=[^&\s"']+/gi, "secret=[REDACTED]")
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+    .replace(/\bEAA[A-Za-z0-9]{20,}\b/g, "EAA[REDACTED]")
+    .replace(/bot\d{6,}:[A-Za-z0-9_-]{20,}/g, "bot[REDACTED]");
+}
 
 function getDerivedKey(): Buffer {
   const secret =
@@ -57,7 +82,7 @@ export function decryptToken(storedValue: string | null | undefined): string | n
     const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
     return decrypted.toString("utf8");
   } catch (error) {
-    console.error("[Crypto] Không thể giải mã Access Token:", error);
+    console.error("[Crypto] Không thể giải mã Access Token:", redactSecrets(error));
     return null;
   }
 }

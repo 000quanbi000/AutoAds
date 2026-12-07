@@ -1,17 +1,14 @@
 import { NextResponse } from "next/server";
-import { requireCronOrEditor, isAdminRole } from "@/lib/api-auth";
+import { requireCronOrEditor, verifyCronSecret, isAdminRole } from "@/lib/api-auth";
 import { runCpaAndSpendMonitor } from "@/lib/cpa-monitor";
 
 export const maxDuration = 60;
 
 async function handleMonitor(request: Request) {
   try {
-    // Cho phép xác thực qua Header Authorization: Bearer <CRON_SECRET>, query ?secret=<CRON_SECRET>, hoặc session ADMIN/USER
+    // Cho phép xác thực qua Header Authorization: Bearer <CRON_SECRET>, query ?secret=<CRON_SECRET> (timingSafeEqual), hoặc session ADMIN/USER
     const { searchParams } = new URL(request.url);
-    const querySecret = searchParams.get("secret");
-    const envCronSecret = process.env.CRON_SECRET;
-
-    let isAuthorizedCron = Boolean(envCronSecret && querySecret && querySecret === envCronSecret);
+    let isAuthorizedCron = verifyCronSecret(request);
     let sessionUserId: string | undefined;
     let sessionRole: string | undefined;
 

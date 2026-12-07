@@ -127,6 +127,11 @@
 - **Tăng tốc quét Meta Marketing API gấp 4–5 lần (Meta Graph Batch API + Adaptive Throttling)** ([lib/facebook-api.ts](lib/facebook-api.ts), [app/api/facebook/sync-all/route.ts](app/api/facebook/sync-all/route.ts), [lib/sheet-report.ts](lib/sheet-report.ts), [lib/cpa-monitor.ts](lib/cpa-monitor.ts)):
   - Thêm `syncFacebookCampaignsBatch` (20 TKQC / 1 HTTP POST) và `fetchFacebookCampaignInsightsBatch` (25 TKQC / 1 HTTP POST) qua Meta Batch API, kèm lọc `spend > 0` ngay trên máy chủ Meta (`limit=1000`) và tự động điều tốc theo header `X-Business-Use-Case-Usage` / `X-Ad-Account-Usage`.
   - Vá lỗi truyền sai tên tham số `accountIds` → `adAccountIds` ở [auto-sync-provider.tsx](components/providers/auto-sync-provider.tsx) và [branch-reports-tab.tsx](components/reports/branch-reports-tab.tsx) (trước đó gây đồng bộ lặp lại toàn bộ 46 TKQC nhiều lần liên tiếp), đồng thời nâng lô đồng bộ client lên `20` TK/lượt.
+- **Nâng cấp bảo mật chống lộ API & Secret (Lớp 4)** ([lib/facebook-api.ts](lib/facebook-api.ts), [lib/crypto.ts](lib/crypto.ts), [lib/api-auth.ts](lib/api-auth.ts), [next.config.ts](next.config.ts)):
+  - Chuyển toàn bộ Facebook Access Token từ query string `?access_token=...` sang HTTP Header `Authorization: Bearer` (tránh lộ token qua server/proxy log) + thêm bộ lọc `redactSecrets()` tự che dấu mọi FB Token / Telegram Token khỏi log & thông báo lỗi.
+  - Vá lỗi phân quyền IDOR ở [campaigns/[id]/route.ts](app/api/campaigns/[id]/route.ts) và [rules/[id]/route.ts](app/api/rules/[id]/route.ts) (bắt buộc kiểm tra `ownerId` + ẩn raw Prisma error).
+  - Mã hóa `webhookSecret` bằng `AES-256-GCM`, không trả secret gốc ra trình duyệt ở `GET /api/sheet-reports/config` và chặn SSRF (chỉ cho phép `https://script.google.com/...`).
+  - Chuẩn hóa xác thực `CRON_SECRET` bằng `crypto.timingSafeEqual` chống Timing Attack, gắn `Cache-Control: no-store` cho toàn bộ `/api/:path*`, và thêm Rate Limit cho `/api/facebook/discover` & `/api/telegram`.
 
 ---
 

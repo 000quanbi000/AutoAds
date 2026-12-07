@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireEditor } from "@/lib/api-auth";
-import { encryptToken, decryptToken } from "@/lib/crypto";
+import { encryptToken, decryptToken, redactSecrets } from "@/lib/crypto";
 import { sendRawTelegramMessage } from "@/lib/telegram";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function GET() {
   try {
@@ -24,7 +25,7 @@ export async function GET() {
       hasEnvFallback: Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID),
     });
   } catch (error) {
-    console.error("[Telegram GET] Lỗi:", error);
+    console.error("[Telegram GET] Lỗi:", redactSecrets(error));
     return NextResponse.json({ error: "Không thể tải cấu hình Telegram." }, { status: 500 });
   }
 }
@@ -33,6 +34,15 @@ export async function POST(request: Request) {
   try {
     const { session, errorResponse } = await requireEditor();
     if (errorResponse || !session) return errorResponse!;
+
+    const ip = getClientIp(request);
+    const rl = checkRateLimit(`telegram:${session.user.id}:${ip}`, 15, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Thao tác quá nhanh. Vui lòng thử lại sau ${rl.retryAfterSeconds} giây.` },
+        { status: 429 }
+      );
+    }
 
     const body = await request.json().catch(() => ({}));
     const action = String(body.action || "save");

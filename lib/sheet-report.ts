@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { decryptToken } from "@/lib/crypto";
 import {
   fetchFacebookCampaignInsightsBatch,
   extractRawFbCampaignId,
@@ -795,7 +796,7 @@ export async function pushSheetReportForConfig(params: {
 
   try {
     const payload = {
-      secret: config.webhookSecret || "",
+      secret: decryptToken(config.webhookSecret) || "",
       sheetTabName: config.sheetTabName,
       appendIfMissing: config.appendIfMissing,
       items: items.map((it) => ({

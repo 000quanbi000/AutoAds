@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireEditor } from "@/lib/api-auth";
 import { encryptToken } from "@/lib/crypto";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   verifyAndDiscoverFacebookAdAccounts,
   syncFacebookCampaignsDetailed,
@@ -12,6 +13,18 @@ export async function POST(request: Request) {
   try {
     const { session, errorResponse } = await requireEditor();
     if (errorResponse || !session) return errorResponse!;
+
+    const ip = getClientIp(request);
+    const rl = checkRateLimit(`fb-discover:${session.user.id}:${ip}`, 15, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Thao tác quá nhanh. Vui lòng thử lại sau ${rl.retryAfterSeconds} giây.`,
+        },
+        { status: 429 }
+      );
+    }
 
     const body = await request.json();
     const { action = "discover", accessToken, accounts, syncNow = true } = body;

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { type CampaignStatus } from "@prisma/client";
-import { requireEditor } from "@/lib/api-auth";
+import { requireEditor, isAdminRole } from "@/lib/api-auth";
+import { redactSecrets } from "@/lib/crypto";
 import {
   ADS_MUTATIONS_DISABLED,
   updateFacebookCampaignStatus,
@@ -13,10 +14,26 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { errorResponse } = await requireEditor();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
 
     const { id } = await params;
+
+    // Kiểm tra quyền sở hữu (chống IDOR)
+    const targetCampaign = await db.campaign.findUnique({
+      where: { id },
+      include: { adAccount: true },
+    });
+    if (!targetCampaign) {
+      return NextResponse.json({ success: false, error: "Không tìm thấy chiến dịch." }, { status: 404 });
+    }
+    if (!isAdminRole(session.user.role) && targetCampaign.adAccount?.ownerId !== session.user.id) {
+      return NextResponse.json(
+        { success: false, error: "Bạn không có quyền chỉnh sửa chiến dịch của nhân sự khác." },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
     const { status, budget, ruleIds } = body;
 
@@ -91,9 +108,12 @@ export async function PUT(
     });
 
     return NextResponse.json(updated);
-  } catch (error: any) {
-    console.error("PUT campaign error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    console.error("PUT campaign error:", redactSecrets(error));
+    return NextResponse.json(
+      { success: false, error: "Không thể cập nhật chiến dịch." },
+      { status: 500 }
+    );
   }
 }
 
@@ -102,16 +122,30 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { errorResponse } = await requireEditor();
-    if (errorResponse) return errorResponse;
+    const { session, errorResponse } = await requireEditor();
+    if (errorResponse || !session) return errorResponse!;
 
     const { id } = await params;
+    const targetCampaign = await db.campaign.findUnique({
+      where: { id },
+      select: { id: true, adAccount: { select: { ownerId: true } } },
+    });
+    if (!targetCampaign) {
+      return NextResponse.json({ success: false, error: "Không tìm thấy chiến dịch." }, { status: 404 });
+    }
+    if (!isAdminRole(session.user.role) && targetCampaign.adAccount?.ownerId !== session.user.id) {
+      return NextResponse.json(
+        { success: false, error: "Bạn không có quyền xóa chiến dịch của nhân sự khác." },
+        { status: 403 }
+      );
+    }
+
     await db.campaign.delete({
       where: { id },
     });
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    console.error("DELETE campaign error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    console.error("DELETE campaign error:", redactSecrets(error));
+    return NextResponse.json({ success: false, error: "Không thể xóa chiến dịch." }, { status: 500 });
   }
 }

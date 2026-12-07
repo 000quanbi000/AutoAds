@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { decryptToken } from "./crypto";
+import { decryptToken, redactSecrets } from "./crypto";
 
 export const FB_GRAPH_VERSION = "v20.0";
 
@@ -57,8 +57,10 @@ export async function verifyAndDiscoverFacebookAdAccounts(plainAccessToken: stri
       return { ok: false, accounts: [], error: "Vui lòng nhập Facebook Access Token." };
     }
 
+    const bearerHeaders = { Authorization: `Bearer ${token}` };
     const meRes = await fetch(
-      `https://graph.facebook.com/${FB_GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(token)}`
+      `https://graph.facebook.com/${FB_GRAPH_VERSION}/me?fields=id,name`,
+      { headers: bearerHeaders }
     );
     const meData = await meRes.json();
     if (!meRes.ok || meData.error) {
@@ -81,13 +83,12 @@ export async function verifyAndDiscoverFacebookAdAccounts(plainAccessToken: stri
 
     let nextUrl: string | null =
       `https://graph.facebook.com/${FB_GRAPH_VERSION}/me/adaccounts` +
-      `?fields=id,account_id,name,account_status,currency,balance,amount_spent&limit=100` +
-      `&access_token=${encodeURIComponent(token)}`;
+      `?fields=id,account_id,name,account_status,currency,balance,amount_spent&limit=100`;
 
     let pageGuard = 0;
     while (nextUrl && pageGuard < 10) {
       pageGuard++;
-      const accRes: Response = await fetch(nextUrl);
+      const accRes: Response = await fetch(nextUrl, { headers: bearerHeaders });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const accData: any = await accRes.json();
       if (!accRes.ok || accData.error) {
@@ -113,9 +114,8 @@ export async function verifyAndDiscoverFacebookAdAccounts(plainAccessToken: stri
     // Quét thêm tài khoản thuộc Business Manager (owned_ad_accounts & client_ad_accounts) để không bỏ sót tài khoản nào
     try {
       const bizRes = await fetch(
-        `https://graph.facebook.com/${FB_GRAPH_VERSION}/me/businesses?fields=id,name&limit=50&access_token=${encodeURIComponent(
-          token
-        )}`
+        `https://graph.facebook.com/${FB_GRAPH_VERSION}/me/businesses?fields=id,name&limit=50`,
+        { headers: bearerHeaders }
       );
       if (bizRes.ok) {
         const bizData = await bizRes.json();
@@ -125,13 +125,12 @@ export async function verifyAndDiscoverFacebookAdAccounts(plainAccessToken: stri
           for (const edge of ["owned_ad_accounts", "client_ad_accounts"]) {
             let bizAccUrl: string | null =
               `https://graph.facebook.com/${FB_GRAPH_VERSION}/${biz.id}/${edge}` +
-              `?fields=id,account_id,name,account_status,currency,balance,amount_spent&limit=100` +
-              `&access_token=${encodeURIComponent(token)}`;
+              `?fields=id,account_id,name,account_status,currency,balance,amount_spent&limit=100`;
 
             let bizGuard = 0;
             while (bizAccUrl && bizGuard < 10) {
               bizGuard++;
-              const r: Response = await fetch(bizAccUrl);
+              const r: Response = await fetch(bizAccUrl, { headers: bearerHeaders });
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               const d: any = await r.json().catch(() => ({}));
               if (!r.ok || d.error) break;
@@ -298,11 +297,16 @@ async function adaptiveThrottleIfNeeded(headers: Headers) {
 
 async function fetchMetaJsonWithRetry(
   url: string,
-  maxRetries = 2
+  maxRetries = 2,
+  bearerToken?: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<{ ok: boolean; status: number; data: any; usagePct?: number }> {
+  const fetchInit: RequestInit | undefined = bearerToken
+    ? { headers: { Authorization: `Bearer ${bearerToken}` } }
+    : undefined;
+
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const res = await fetch(url);
+    const res = await fetch(url, fetchInit);
     const usagePct = parseMetaUsagePct(res.headers);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data: any = await res.json().catch(() => ({}));
@@ -484,11 +488,10 @@ export async function syncFacebookCampaignsDetailed(
     const firstInsightsUrl =
       `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
       `?level=campaign&${timeQuery}&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
-      `&fields=${encodeURIComponent(insightsFields)}&limit=1000` +
-      `&access_token=${encodeURIComponent(accessToken)}`;
+      `&fields=${encodeURIComponent(insightsFields)}&limit=1000`;
 
-    // Gọi duy nhất 1 request /insights?level=campaign (có retry chống rate-limit) để tiết kiệm 50% hạn mức Meta API
-    const firstInsights = await fetchMetaJsonWithRetry(firstInsightsUrl);
+    // Truyền Token qua Authorization Bearer Header, không đưa lên URL
+    const firstInsights = await fetchMetaJsonWithRetry(firstInsightsUrl, 2, accessToken);
     if (!firstInsights.ok) {
       return {
         ok: false,
@@ -525,8 +528,8 @@ export async function syncFacebookCampaignsDetailed(
         `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/campaigns` +
         `?fields=id,name,status,daily_budget&effective_status=${encodeURIComponent(
           JSON.stringify(["ACTIVE"])
-        )}&limit=500&access_token=${encodeURIComponent(accessToken)}`;
-      const activeRes = await fetchMetaJsonWithRetry(activeCampsUrl, 1);
+        )}&limit=500`;
+      const activeRes = await fetchMetaJsonWithRetry(activeCampsUrl, 1, accessToken);
       if (activeRes.ok && Array.isArray(activeRes.data?.data)) {
         for (const c of activeRes.data.data) {
           activeMap.set(c.id, {
@@ -731,11 +734,11 @@ export async function syncFacebookCampaignsDetailed(
       totalSpend: Math.round(totalAccountSpend),
     };
   } catch (error) {
-    console.error("[FB Sync] Lỗi đồng bộ chiến dịch Facebook:", error);
+    console.error("[FB Sync] Lỗi đồng bộ chiến dịch Facebook:", redactSecrets(error));
     return {
       ok: false,
       syncedCount: 0,
-      error: error instanceof Error ? error.message : "Lỗi đồng bộ chiến dịch Facebook.",
+      error: redactSecrets(error) || "Lỗi đồng bộ chiến dịch Facebook.",
     };
   }
 }
@@ -1107,10 +1110,9 @@ export async function getTrulyActiveFacebookCampaignIds(
       const url =
         `https://graph.facebook.com/${FB_GRAPH_VERSION}/` +
         `?ids=${encodeURIComponent(Array.from(new Set(rawIds)).join(","))}` +
-        `&fields=id,status,effective_status` +
-        `&access_token=${encodeURIComponent(plainToken)}`;
+        `&fields=id,status,effective_status`;
 
-      const res = await fetchMetaJsonWithRetry(url, 1);
+      const res = await fetchMetaJsonWithRetry(url, 1, plainToken);
       if (!res.ok || !res.data || typeof res.data !== "object") {
         return null;
       }
@@ -1255,10 +1257,9 @@ export async function fetchFacebookCampaignInsightsForRange(
   const firstUrl =
     `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
     `?level=campaign&${timeQuery}&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
-    `&fields=${encodeURIComponent(fields)}&limit=1000` +
-    `&access_token=${encodeURIComponent(plainToken)}`;
+    `&fields=${encodeURIComponent(fields)}&limit=1000`;
 
-  const firstRes = await fetchMetaJsonWithRetry(firstUrl);
+  const firstRes = await fetchMetaJsonWithRetry(firstUrl, 2, plainToken);
   if (!firstRes.ok) {
     return {
       ok: false,
@@ -1724,10 +1725,9 @@ export async function checkAdAccountsHealthFromFacebook(ownerId?: string): Promi
       const url =
         `https://graph.facebook.com/${FB_GRAPH_VERSION}/` +
         `?ids=${encodeURIComponent(Array.from(new Set(actIds)).join(","))}` +
-        `&fields=id,name,account_status,balance,currency` +
-        `&access_token=${encodeURIComponent(plainToken)}`;
+        `&fields=id,name,account_status,balance,currency`;
 
-      const res = await fetchMetaJsonWithRetry(url, 1);
+      const res = await fetchMetaJsonWithRetry(url, 1, plainToken);
       if (!res.ok || !res.data) continue;
 
       for (const acc of batch) {
