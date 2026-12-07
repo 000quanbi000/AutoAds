@@ -253,25 +253,39 @@ export async function sendExecutiveReportImageToTelegram(params: {
   return { sent, failed, error: lastError };
 }
 
-/**
- * Gửi ảnh báo cáo khung giờ (17h / 24h) tự động sau khi chạy Cron chốt số
- */
-export async function sendHourlySummaryToTelegram(params: {
-  timeSlot: "17h" | "24h";
-  dateStr: string;
-  results: Array<{
+function resolveBranchBucket(
+  branchFilter?: string | null,
+  nameHint?: string | null
+): "HN" | "HCM" | "OTHER" {
+  const b = (branchFilter || "").toUpperCase();
+  if (b === "HN") return "HN";
+  if (b === "HCM" || b === "TC2") return "HCM";
+
+  const norm = String(nameHint || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (norm.includes("tc2") || norm.includes("hcm") || norm.includes("sg") || norm.includes("sai gon")) {
+    return "HCM";
+  }
+  if (norm.includes("hn") || norm.includes("ha noi")) {
+    return "HN";
+  }
+  return "OTHER";
+}
+
+function buildBranchReportData(
+  list: Array<{
     profileName?: string;
     sheetTabName: string;
     branchFilter?: string;
     items: Array<{ serviceName: string; msg: number; spend: number; purchases: number }>;
-  }>;
-}): Promise<{ sent: number; failed: number }> {
-  if (params.results.length === 0) return { sent: 0, failed: 0 };
-
+  }>
+) {
   const svcMap = new Map<string, ReportImageServiceRow>();
   const staffBlocks: ReportImageStaffBlock[] = [];
 
-  for (const r of params.results) {
+  for (const r of list) {
     const staffName = r.profileName || r.sheetTabName;
     const rows = r.items
       .map((i) => ({
@@ -315,15 +329,66 @@ export async function sendHourlySummaryToTelegram(params: {
   );
   staffBlocks.sort((a, b) => b.totalSpend - a.totalSpend);
 
-  return sendExecutiveReportImageToTelegram({
-    timeSlot: params.timeSlot,
-    title: `BÁO CÁO KÊNH FACEBOOK — KHUNG GIỜ ${params.timeSlot.toUpperCase()}`,
-    subtitle: `Ngày ${params.dateStr} • Chốt tự động từ Facebook Ads`,
-    branchLabel: "Toàn hệ thống",
-    totalByService,
-    grandTotal,
-    staffBlocks,
-  });
+  return { totalByService, grandTotal, staffBlocks };
+}
+
+/**
+ * Gửi tự động 2 ẢNH báo cáo khung giờ (17h / 24h) về Telegram:
+ * - Ảnh 1: Cơ sở Hà Nội (HN)
+ * - Ảnh 2: Cơ sở Sài Gòn / TP.HCM (TC2)
+ */
+export async function sendHourlySummaryToTelegram(params: {
+  timeSlot: "17h" | "24h";
+  dateStr: string;
+  results: Array<{
+    profileName?: string;
+    sheetTabName: string;
+    branchFilter?: string;
+    items: Array<{ serviceName: string; msg: number; spend: number; purchases: number }>;
+  }>;
+}): Promise<{ sent: number; failed: number }> {
+  if (params.results.length === 0) return { sent: 0, failed: 0 };
+
+  const hnList = params.results.filter(
+    (r) => resolveBranchBucket(r.branchFilter, `${r.profileName || ""} ${r.sheetTabName}`) === "HN"
+  );
+  const hcmList = params.results.filter(
+    (r) => resolveBranchBucket(r.branchFilter, `${r.profileName || ""} ${r.sheetTabName}`) === "HCM"
+  );
+  const otherList = params.results.filter(
+    (r) => resolveBranchBucket(r.branchFilter, `${r.profileName || ""} ${r.sheetTabName}`) === "OTHER"
+  );
+
+  let totalSent = 0;
+  let totalFailed = 0;
+
+  const groups: Array<{ label: string; list: typeof params.results }> = [];
+  if (hnList.length > 0) groups.push({ label: "Hà Nội", list: hnList });
+  if (hcmList.length > 0) groups.push({ label: "TP.HCM", list: hcmList });
+  if (groups.length === 0 && otherList.length > 0) {
+    groups.push({ label: "Toàn hệ thống", list: otherList });
+  } else if (otherList.length > 0) {
+    groups.push({ label: "Khác", list: otherList });
+  }
+
+  for (const grp of groups) {
+    const built = buildBranchReportData(grp.list);
+    if (built.totalByService.length === 0) continue;
+
+    const res = await sendExecutiveReportImageToTelegram({
+      timeSlot: params.timeSlot,
+      title: `BÁO CÁO KÊNH FACEBOOK — CƠ SỞ ${grp.label.toUpperCase()}`,
+      subtitle: `Ngày ${params.dateStr} • Khung giờ ${params.timeSlot === "17h" ? "17h (17:00)" : "24h (00:05 hôm sau)"}`,
+      branchLabel: grp.label,
+      totalByService: built.totalByService,
+      grandTotal: built.grandTotal,
+      staffBlocks: built.staffBlocks,
+    });
+    totalSent += res.sent;
+    totalFailed += res.failed;
+  }
+
+  return { sent: totalSent, failed: totalFailed };
 }
 
 /**
