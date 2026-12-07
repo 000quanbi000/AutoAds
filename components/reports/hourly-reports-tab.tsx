@@ -284,40 +284,6 @@ export default function HourlyReportsTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Tự động chốt ngầm dữ liệu hôm nay từ DB vào bảng khung giờ khi mở tab hoặc khi AutoSyncProvider vừa quét FB xong
-  useEffect(() => {
-    let cancelled = false;
-    async function silentRefreshTodayFromDb() {
-      try {
-        await fetch("/api/sheet-reports/push", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            runAll: true,
-            timeSlot: "17h",
-            dateYmd: getLocalVnDateYmd(0),
-            syncFromFacebook: false,
-            pushToSheet: false,
-            sendTelegram: false,
-          }),
-        });
-        if (!cancelled) {
-          loadEntries();
-        }
-      } catch {
-        // ignore silent refresh errors
-      }
-    }
-
-    silentRefreshTodayFromDb();
-    const onSynced = () => silentRefreshTodayFromDb();
-    window.addEventListener("autoads:synced", onSynced);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("autoads:synced", onSynced);
-    };
-  }, [loadEntries]);
-
   useEffect(() => {
     loadEntries();
   }, [loadEntries]);
@@ -1264,8 +1230,25 @@ export default function HourlyReportsTab() {
               onChange={(s, e) => {
                 setFilterSince(s);
                 setFilterUntil(e);
+                setDateYmd(e);
               }}
             />
+
+            <button
+              type="button"
+              onClick={() => handleRunSnapshot(false)}
+              disabled={runningSaveApp || runningPushSheet}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-blue-900/30 transition hover:bg-blue-500 disabled:opacity-60"
+            >
+              {runningSaveApp ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Check className="h-3.5 w-3.5" />
+              )}
+              {selectedRunProfile
+                ? `Xác nhận quét ${selectedRunProfile.profileName}`
+                : "Xác nhận tạo báo cáo"}
+            </button>
           </div>
         )}
       </div>
@@ -1276,7 +1259,10 @@ export default function HourlyReportsTab() {
             (e) => filterBranch === "all" || (e.branch || "ALL") === filterBranch
           )}
           selectedSlot={execSlot}
-          onChangeSlot={setExecSlot}
+          onChangeSlot={(s) => {
+            setExecSlot(s);
+            setTimeSlot(s);
+          }}
           branchCode={filterBranch}
           branchLabel={
             selectedRunProfile
