@@ -2,6 +2,10 @@ import { Resend } from "resend";
 import nodemailer from "nodemailer";
 import { db } from "@/lib/db";
 
+// Tắt gửi cảnh báo qua Gmail/Email (chuyển toàn bộ cảnh báo sang Telegram Bot).
+// Muốn bật lại sau này chỉ cần đặt biến môi trường ENABLE_EMAIL_ALERTS="true".
+export const EMAIL_ALERTS_DISABLED = process.env.ENABLE_EMAIL_ALERTS !== "true";
+
 export async function getAlertRecipientEmails(): Promise<string[]> {
   const emailSet = new Set<string>();
 
@@ -144,6 +148,9 @@ export interface CpaViolationItem {
  * Gửi email cảnh báo khẩn cấp (DANGER)
  */
 export async function notifyCriticalAlerts(alerts: AlertPayload[]) {
+  if (EMAIL_ALERTS_DISABLED) {
+    return { sent: false, reason: "Đã tắt gửi cảnh báo Gmail (chỉ gửi Telegram)." };
+  }
   const dangerAlerts = alerts.filter((a) => a.type === "DANGER");
   if (dangerAlerts.length === 0) return { sent: false, reason: "no_danger_alerts" };
 
@@ -180,6 +187,9 @@ export async function sendCpaMonitorEmail(
   thresholds: { highCpaVnd: number; noPurchaseSpendVnd: number },
   customRecipients?: string[]
 ): Promise<{ sent: boolean; to?: string; via?: "gmail" | "resend"; reason?: string }> {
+  if (EMAIL_ALERTS_DISABLED) {
+    return { sent: false, reason: "Đã tắt gửi cảnh báo Gmail (chỉ gửi Telegram)." };
+  }
   if (violations.length === 0) return { sent: false, reason: "no_violations" };
 
   const recipients =

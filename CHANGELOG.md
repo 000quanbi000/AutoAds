@@ -132,6 +132,7 @@
   - Vá lỗi phân quyền IDOR ở [campaigns/[id]/route.ts](app/api/campaigns/[id]/route.ts) và [rules/[id]/route.ts](app/api/rules/[id]/route.ts) (bắt buộc kiểm tra `ownerId` + ẩn raw Prisma error).
   - Mã hóa `webhookSecret` bằng `AES-256-GCM`, không trả secret gốc ra trình duyệt ở `GET /api/sheet-reports/config` và chặn SSRF (chỉ cho phép `https://script.google.com/...`).
   - Chuẩn hóa xác thực `CRON_SECRET` bằng `crypto.timingSafeEqual` chống Timing Attack, gắn `Cache-Control: no-store` cho toàn bộ `/api/:path*`, và thêm Rate Limit cho `/api/facebook/discover` & `/api/telegram`.
+- **Tắt gửi cảnh báo qua Gmail, chuyển 100% sang Telegram Bot** ([lib/notifications.ts](lib/notifications.ts), [lib/cpa-monitor.ts](lib/cpa-monitor.ts), [settings-client.tsx](components/settings/settings-client.tsx)): Thêm cờ `EMAIL_ALERTS_DISABLED` (mặc định tắt, mở lại bằng `ENABLE_EMAIL_ALERTS="true"`), bỏ bước gửi Gmail SMTP/Resend khi cảnh báo CPA/DANGER và dồn toàn bộ cảnh báo (đã khử trùng lặp chiến dịch) về Telegram Bot.
 
 ---
 

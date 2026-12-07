@@ -4,7 +4,11 @@ import {
   getTrulyActiveFacebookCampaignIds,
   extractRawFbCampaignId,
 } from "@/lib/facebook-api";
-import { sendCpaMonitorEmail, type CpaViolationItem } from "@/lib/notifications";
+import {
+  EMAIL_ALERTS_DISABLED,
+  sendCpaMonitorEmail,
+  type CpaViolationItem,
+} from "@/lib/notifications";
 import { sendCpaAlertToTelegram } from "@/lib/telegram";
 
 export const DEFAULT_HIGH_CPA_VND = Number(process.env.ALERT_HIGH_CPA_VND || 700000);
@@ -250,105 +254,134 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
     reason: "no_violations",
   };
 
+  let telegramResult: { sent: boolean; reason?: string } = {
+    sent: false,
+    reason: "no_violations",
+  };
+
   if (alertsToCreate.length > 0) {
     await db.systemAlert.createMany({ data: alertsToCreate });
 
-    const allDbRecipients = await db.alertRecipient.findMany({
-      where: { enabled: true },
-      include: {
-        owner: { select: { id: true, role: true } },
-      },
-    });
+    // Chỉ gửi Gmail nếu ENABLE_EMAIL_ALERTS="true"; mặc định đã tắt Gmail để gửi toàn bộ sang Telegram
+    if (!EMAIL_ALERTS_DISABLED) {
+      const allDbRecipients = await db.alertRecipient.findMany({
+        where: { enabled: true },
+        include: {
+          owner: { select: { id: true, role: true } },
+        },
+      });
 
-    const sentToList: string[] = [];
-    const errorReasons: string[] = [];
+      const sentToList: string[] = [];
+      const errorReasons: string[] = [];
 
-    if (options.ownerId) {
-      // Trường hợp 1 nhân sự bấm test tay -> chỉ gửi tới các email do chính nhân sự đó cấu hình
-      const staffEmails = allDbRecipients
-        .filter((r) => r.ownerId === options.ownerId)
-        .map((r) => r.email.trim().toLowerCase());
-
-      if (staffEmails.length > 0) {
-        const res = await sendCpaMonitorEmail(
-          violations,
-          { highCpaVnd, noPurchaseSpendVnd },
-          staffEmails
-        );
-        if (res.sent && res.to) sentToList.push(res.to);
-        else if (res.reason) errorReasons.push(res.reason);
-      } else {
-        errorReasons.push("Nhân sự chưa thêm email nhận thông báo trong trang Cài đặt.");
-      }
-    } else {
-      // Trường hợp Cron tự động 30p hoặc Admin bấm quét tổng:
-      // (A) Gửi bản tổng hợp toàn công ty cho Admin (email mặc định + email do các tài khoản ADMIN thêm)
-      const adminEmails = new Set<string>();
-      const envEmails =
-        process.env.ALERT_EMAIL_TO ||
-        process.env.ALLOWED_ADMIN_EMAIL ||
-        "kyquan1506@gmail.com";
-      for (const raw of envEmails.split(",")) {
-        const clean = raw.trim().toLowerCase();
-        if (clean) adminEmails.add(clean);
-      }
-      for (const r of allDbRecipients) {
-        if (!r.ownerId || r.owner?.role === "ADMIN") {
-          adminEmails.add(r.email.trim().toLowerCase());
-        }
-      }
-
-      if (adminEmails.size > 0) {
-        // Khử trùng lặp theo ID chiến dịch gốc của Facebook cho bản tổng hợp Admin
-        // (tránh báo lặp nếu 2 nhân sự cùng kết nối chung 1 tài khoản quảng cáo)
-        const dedupedAdminViolations: CpaViolationItem[] = [];
-        const seenRawIds = new Set<string>();
-        for (const v of violations) {
-          const key = extractRawFbCampaignId(v.campaignId);
-          if (seenRawIds.has(key)) continue;
-          seenRawIds.add(key);
-          dedupedAdminViolations.push(v);
-        }
-
-        const adminRes = await sendCpaMonitorEmail(
-          dedupedAdminViolations,
-          { highCpaVnd, noPurchaseSpendVnd },
-          Array.from(adminEmails)
-        );
-        if (adminRes.sent && adminRes.to) sentToList.push(adminRes.to);
-        else if (adminRes.reason) errorReasons.push(adminRes.reason);
-      }
-
-      // (B) Gửi RIÊNG cho từng nhân sự (USER) — CHỈ gồm các chiến dịch thuộc BM do nhân sự đó phụ trách
-      for (const [staffOwnerId, staffViolations] of violationsByOwner.entries()) {
+      if (options.ownerId) {
         const staffEmails = allDbRecipients
-          .filter((r) => r.ownerId === staffOwnerId && r.owner?.role !== "ADMIN")
-          .map((r) => r.email.trim().toLowerCase())
-          .filter((e) => !adminEmails.has(e));
+          .filter((r) => r.ownerId === options.ownerId)
+          .map((r) => r.email.trim().toLowerCase());
 
-        if (staffEmails.length > 0 && staffViolations.length > 0) {
-          const staffRes = await sendCpaMonitorEmail(
-            staffViolations,
+        if (staffEmails.length > 0) {
+          const res = await sendCpaMonitorEmail(
+            violations,
             { highCpaVnd, noPurchaseSpendVnd },
             staffEmails
           );
-          if (staffRes.sent && staffRes.to) sentToList.push(staffRes.to);
-          else if (staffRes.reason) errorReasons.push(staffRes.reason);
+          if (res.sent && res.to) sentToList.push(res.to);
+          else if (res.reason) errorReasons.push(res.reason);
+        } else {
+          errorReasons.push("Nhân sự chưa thêm email nhận thông báo trong trang Cài đặt.");
+        }
+      } else {
+        const adminEmails = new Set<string>();
+        const envEmails =
+          process.env.ALERT_EMAIL_TO ||
+          process.env.ALLOWED_ADMIN_EMAIL ||
+          "kyquan1506@gmail.com";
+        for (const raw of envEmails.split(",")) {
+          const clean = raw.trim().toLowerCase();
+          if (clean) adminEmails.add(clean);
+        }
+        for (const r of allDbRecipients) {
+          if (!r.ownerId || r.owner?.role === "ADMIN") {
+            adminEmails.add(r.email.trim().toLowerCase());
+          }
+        }
+
+        if (adminEmails.size > 0) {
+          const dedupedAdminViolations: CpaViolationItem[] = [];
+          const seenRawIds = new Set<string>();
+          for (const v of violations) {
+            const key = extractRawFbCampaignId(v.campaignId);
+            if (seenRawIds.has(key)) continue;
+            seenRawIds.add(key);
+            dedupedAdminViolations.push(v);
+          }
+
+          const adminRes = await sendCpaMonitorEmail(
+            dedupedAdminViolations,
+            { highCpaVnd, noPurchaseSpendVnd },
+            Array.from(adminEmails)
+          );
+          if (adminRes.sent && adminRes.to) sentToList.push(adminRes.to);
+          else if (adminRes.reason) errorReasons.push(adminRes.reason);
+        }
+
+        for (const [staffOwnerId, staffViolations] of violationsByOwner.entries()) {
+          const staffEmails = allDbRecipients
+            .filter((r) => r.ownerId === staffOwnerId && r.owner?.role !== "ADMIN")
+            .map((r) => r.email.trim().toLowerCase())
+            .filter((e) => !adminEmails.has(e));
+
+          if (staffEmails.length > 0 && staffViolations.length > 0) {
+            const staffRes = await sendCpaMonitorEmail(
+              staffViolations,
+              { highCpaVnd, noPurchaseSpendVnd },
+              staffEmails
+            );
+            if (staffRes.sent && staffRes.to) sentToList.push(staffRes.to);
+            else if (staffRes.reason) errorReasons.push(staffRes.reason);
+          }
         }
       }
+
+      emailResult =
+        sentToList.length > 0
+          ? { sent: true, to: Array.from(new Set(sentToList)).join(", ") }
+          : { sent: false, reason: errorReasons[0] || "Không có người nhận phù hợp." };
+    } else {
+      emailResult = { sent: false, reason: "Đã tắt gửi Gmail (chỉ gửi Telegram)." };
     }
 
-    emailResult =
-      sentToList.length > 0
-        ? { sent: true, to: Array.from(new Set(sentToList)).join(", ") }
-        : { sent: false, reason: errorReasons[0] || "Không có người nhận phù hợp." };
+    // Khử trùng lặp theo ID chiến dịch gốc trước khi bắn sang Telegram Bot
+    const dedupedTelegramViolations: CpaViolationItem[] = [];
+    const seenTgIds = new Set<string>();
+    for (const v of violations) {
+      const key = extractRawFbCampaignId(v.campaignId);
+      if (seenTgIds.has(key)) continue;
+      seenTgIds.add(key);
+      dedupedTelegramViolations.push(v);
+    }
 
-    // Gửi song song sang Telegram Bot (nếu đã cấu hình bật)
-    await sendCpaAlertToTelegram(
-      violations,
-      { highCpaVnd, noPurchaseSpendVnd },
-      options.ownerId
-    ).catch(() => {});
+    try {
+      const tgRes = await sendCpaAlertToTelegram(
+        dedupedTelegramViolations,
+        { highCpaVnd, noPurchaseSpendVnd },
+        options.ownerId
+      );
+      telegramResult = {
+        sent: tgRes.sent > 0,
+        reason:
+          tgRes.sent > 0
+            ? undefined
+            : tgRes.failed > 0
+            ? "Gửi Telegram thất bại (kiểm tra lại Bot Token / Chat ID)"
+            : "Chưa bật hoặc chưa cấu hình Telegram Bot",
+      };
+    } catch (err) {
+      telegramResult = {
+        sent: false,
+        reason: err instanceof Error ? err.message : "Lỗi gửi Telegram",
+      };
+    }
   }
 
   await db.systemLog.create({
@@ -359,8 +392,8 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
       status: "SUCCESS",
       message:
         violations.length > 0
-          ? `Phát hiện ${violations.length} chiến dịch vượt ngưỡng (CPA > ${highCpaVnd.toLocaleString()}đ hoặc tiêu > ${noPurchaseSpendVnd.toLocaleString()}đ chưa có đơn). Email: ${
-              emailResult.sent ? `đã gửi tới ${emailResult.to}` : emailResult.reason
+          ? `Phát hiện ${violations.length} chiến dịch vượt ngưỡng (CPA > ${highCpaVnd.toLocaleString()}đ hoặc tiêu > ${noPurchaseSpendVnd.toLocaleString()}đ chưa có đơn). Telegram: ${
+              telegramResult.sent ? "đã gửi thành công" : telegramResult.reason || "chưa cấu hình"
             }.`
           : `Đã quét ${campaigns.length} chiến dịch có chi tiêu hôm nay — chưa phát hiện chiến dịch vượt ngưỡng.`,
     },
@@ -375,5 +408,6 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
     violations,
     thresholds: { highCpaVnd, noPurchaseSpendVnd },
     email: emailResult,
+    telegram: telegramResult,
   };
 }
