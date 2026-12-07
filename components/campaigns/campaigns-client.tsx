@@ -43,6 +43,13 @@ interface Campaign {
   revenue: number;
   cpa: number;
   roas: number;
+  frequency?: number;
+  ctr?: number;
+  cpm?: number;
+  staffName?: string;
+  healthGrade?: "A" | "B" | "C" | "D";
+  healthScore?: number;
+  healthHint?: string;
   adAccount: AdAccount;
   campaignRules: {
     rule: {
@@ -56,6 +63,7 @@ interface CampaignsClientProps {
   initialCampaigns: Campaign[];
   adAccounts: AdAccount[];
   allRules: Rule[];
+  staffOptions?: string[];
   userRole: string;
 }
 
@@ -63,12 +71,15 @@ export default function CampaignsClient({
   initialCampaigns,
   adAccounts,
   allRules,
+  staffOptions = [],
   userRole,
 }: CampaignsClientProps) {
   const router = useRouter();
   const [campaigns, setCampaigns] = useState<Campaign[]>(initialCampaigns);
   const [search, setSearch] = useState("");
   const [filterAccount, setFilterAccount] = useState("all");
+  const [filterStaff, setFilterStaff] = useState("all");
+  const [filterGrade, setFilterGrade] = useState("all");
 
   const [editingBudgetCampaignId, setEditingBudgetCampaignId] = useState<string | null>(null);
   const [editingBudgetValue, setEditingBudgetValue] = useState("");
@@ -201,7 +212,9 @@ export default function CampaignsClient({
   const filteredCampaigns = campaigns.filter((c) => {
     const matchesSearch = c.name.toLowerCase().includes(search.toLowerCase());
     const matchesAccount = filterAccount === "all" || c.adAccountId === filterAccount;
-    return matchesSearch && matchesAccount;
+    const matchesStaff = filterStaff === "all" || (c.staffName || "Chưa gắn NV") === filterStaff;
+    const matchesGrade = filterGrade === "all" || c.healthGrade === filterGrade;
+    return matchesSearch && matchesAccount && matchesStaff && matchesGrade;
   });
 
   return (
@@ -219,11 +232,37 @@ export default function CampaignsClient({
           />
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5 shrink-0">
             <Filter className="w-4 h-4 text-slate-500" />
-            <span className="text-xs text-slate-400 font-bold">Lọc BM:</span>
+            <span className="text-xs text-slate-400 font-bold">Lọc:</span>
           </div>
+          {staffOptions.length > 0 && (
+            <select
+              value={filterStaff}
+              onChange={(e) => setFilterStaff(e.target.value)}
+              className="px-3 py-2 bg-[#0b0f19] border border-slate-800 rounded-xl text-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+            >
+              <option value="all">Tất cả nhân sự</option>
+              {staffOptions.map((st) => (
+                <option key={st} value={st}>
+                  NV: {st}
+                </option>
+              ))}
+              <option value="Chưa gắn NV">Chưa gắn NV</option>
+            </select>
+          )}
+          <select
+            value={filterGrade}
+            onChange={(e) => setFilterGrade(e.target.value)}
+            className="px-3 py-2 bg-[#0b0f19] border border-slate-800 rounded-xl text-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+          >
+            <option value="all">Mọi sức khỏe</option>
+            <option value="A">Hạng A • Nên Scale</option>
+            <option value="B">Hạng B • Khỏe mạnh</option>
+            <option value="C">Hạng C • Sắp mỏi</option>
+            <option value="D">Hạng D • Cần xử lý</option>
+          </select>
           <select
             value={filterAccount}
             onChange={(e) => setFilterAccount(e.target.value)}
@@ -352,10 +391,13 @@ export default function CampaignsClient({
               <tr className="border-b border-slate-800 text-slate-500 font-semibold uppercase tracking-wider text-[10px] bg-slate-900/30">
                 <th className="px-5 py-4">Chiến dịch</th>
                 <th className="px-3 py-4 text-center">Trạng thái</th>
+                <th className="px-3 py-4 text-center">Sức khỏe</th>
                 <th className="px-3 py-4 text-right">Ngân sách</th>
                 <th className="px-3 py-4 text-right">Chi tiêu</th>
-                <th className="px-3 py-4 text-right">CPA</th>
-                <th className="px-3 py-4 text-right">ROAS</th>
+                <th className="px-3 py-4 text-right">CP/BĐTT</th>
+                <th className="px-2.5 py-4 text-right">Freq</th>
+                <th className="px-2.5 py-4 text-right">CTR</th>
+                <th className="px-2.5 py-4 text-right">CPM</th>
                 <th className="px-4 py-4">Quy tắc tự động gán</th>
                 {!isViewer && <th className="px-5 py-4 text-center">Hành động</th>}
               </tr>
@@ -393,6 +435,29 @@ export default function CampaignsClient({
                       >
                         {c.status === "ACTIVE" ? "Đang chạy" : "Đã tắt"}
                       </span>
+                    </td>
+
+                    {/* Health Grade */}
+                    <td className="px-3 py-4 text-center">
+                      {c.spend > 0 && c.healthGrade ? (
+                        <span
+                          title={c.healthHint || ""}
+                          className={cn(
+                            "inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold whitespace-nowrap",
+                            c.healthGrade === "A"
+                              ? "border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
+                              : c.healthGrade === "B"
+                              ? "border-blue-500/40 bg-blue-500/20 text-blue-300"
+                              : c.healthGrade === "C"
+                              ? "border-amber-500/40 bg-amber-500/20 text-amber-300"
+                              : "border-rose-500/40 bg-rose-500/20 text-rose-300"
+                          )}
+                        >
+                          {c.healthGrade} ({c.healthScore})
+                        </span>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
                     </td>
 
                     {/* Budget */}
@@ -438,24 +503,37 @@ export default function CampaignsClient({
                       {c.cpa > 0 ? `${c.cpa.toLocaleString()} đ` : "-"}
                     </td>
 
-                    {/* ROAS */}
-                    <td className="px-3 py-4 text-right">
-                      {c.roas > 0 ? (
-                        <span
-                          className={cn(
-                            "px-2 py-0.5 rounded font-bold text-[10px]",
-                            c.roas >= 3
-                              ? "bg-emerald-950/60 text-emerald-400"
-                              : c.roas >= 2
-                              ? "bg-blue-950/60 text-blue-400"
-                              : "bg-rose-950/60 text-rose-400"
-                          )}
-                        >
-                          {c.roas}x
-                        </span>
-                      ) : (
-                        "-"
+                    {/* Frequency */}
+                    <td
+                      className={cn(
+                        "px-2.5 py-4 text-right tabular-nums font-bold",
+                        (c.frequency || 0) >= 3.5
+                          ? "text-rose-400"
+                          : (c.frequency || 0) >= 2.5
+                          ? "text-amber-300"
+                          : "text-slate-300"
                       )}
+                    >
+                      {c.frequency && c.frequency > 0 ? c.frequency.toFixed(2) : "—"}
+                    </td>
+
+                    {/* CTR */}
+                    <td
+                      className={cn(
+                        "px-2.5 py-4 text-right tabular-nums",
+                        (c.ctr || 0) >= 2.5
+                          ? "text-emerald-400 font-semibold"
+                          : (c.ctr || 0) > 0 && (c.ctr || 0) < 1
+                          ? "text-rose-400 font-semibold"
+                          : "text-slate-300"
+                      )}
+                    >
+                      {c.ctr && c.ctr > 0 ? `${c.ctr.toFixed(2)}%` : "—"}
+                    </td>
+
+                    {/* CPM */}
+                    <td className="px-2.5 py-4 text-right tabular-nums text-slate-300 whitespace-nowrap">
+                      {c.cpm && c.cpm > 0 ? `${Math.round(c.cpm).toLocaleString()} đ` : "—"}
                     </td>
 
                     {/* Rules Select dropdown */}

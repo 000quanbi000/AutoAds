@@ -116,6 +116,8 @@
 
 - **Tự động xuất & gửi ẢNH PNG Báo cáo Tổng hợp (17h / 24h) về Telegram** ([lib/report-image.tsx](lib/report-image.tsx), [lib/telegram.ts](lib/telegram.ts), [app/api/telegram/send-report-image/route.ts](app/api/telegram/send-report-image/route.ts)): Render ảnh PNG sắc nét (1240px, font tiếng Việt `Be Vietnam Pro`, đúng bố cục bảng xanh lá + dòng TỔNG đỏ + lưới 2 cột từng nhân sự) bằng `next/og`, tự động bắn qua `Telegram sendPhoto` lúc **17:00 & 00:05**, kèm nút **Gửi ảnh về Telegram** 1-click trên `/reports?tab=hourly`.
 
+- **Nâng cấp Chấm điểm Sức khỏe Chiến dịch (A/B/C/D) + Lọc theo Nhân sự + Lịch quét 09:00 & 15:00** ([lib/campaign-health.ts](lib/campaign-health.ts), [lib/health-snapshot.ts](lib/health-snapshot.ts), [health-monitor-panel.tsx](components/alerts/health-monitor-panel.tsx), [campaigns-client.tsx](components/campaigns/campaigns-client.tsx), [.github/workflows/health-scan.yml](.github/workflows/health-scan.yml)): Chấm điểm 0–100 (Hạng `A • Nên Scale`, `B • Khỏe mạnh`, `C • Sắp mỏi`, `D • Cần xử lý`) theo CP/BĐTT, Frequency, CTR, CPM; thêm bộ lọc theo **Nhân sự** & **Hạng sức khỏe** ở cả `/alerts` và `/campaigns` (kèm cột `Freq / CTR / CPM`), và tự động quét gửi Telegram mỗi **09:00 & 15:00**.
+
 ---
 
 ## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)

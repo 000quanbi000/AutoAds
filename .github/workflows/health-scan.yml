@@ -1,0 +1,27 @@
+name: AutoAds Health & Fatigue Scan (09:00 & 15:00 VN)
+
+on:
+  schedule:
+    # 02:00 UTC = 09:00 giờ Việt Nam
+    - cron: "0 2 * * *"
+    # 08:00 UTC = 15:00 giờ Việt Nam
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+jobs:
+  run-health-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger AutoAds AdAccount Health & Creative Fatigue Scan
+        env:
+          APP_URL: ${{ secrets.AUTOADS_APP_URL || 'https://auto-ads-xlfd.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "ERROR: Missing CRON_SECRET in GitHub Repository Secrets."
+            exit 1
+          fi
+          curl -fsS --max-time 65 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/health-scan"
+          echo ""
