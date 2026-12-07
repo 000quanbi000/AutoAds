@@ -979,11 +979,18 @@ export async function pushSheetReportForOwner(params: {
 export async function runScheduledSheetReports(
   timeSlot: SheetTimeSlot,
   dateYmd?: string,
-  options?: { ownerId?: string; pushToSheet?: boolean }
+  options?: {
+    ownerId?: string;
+    pushToSheet?: boolean;
+    syncFromFacebook?: boolean;
+    sendTelegram?: boolean;
+  }
 ) {
   const defaultDate = getVietnamDateInfo(timeSlot === "24h" ? -1 : 0);
   const resolvedDateYmd =
     dateYmd && /^\d{4}-\d{2}-\d{2}$/.test(dateYmd) ? dateYmd : defaultDate.ymd;
+  const shouldSyncFb = options?.syncFromFacebook !== false;
+  const shouldSendTg = options?.sendTelegram !== false;
 
   const configs = await db.sheetReportConfig.findMany({
     where: {
@@ -996,11 +1003,12 @@ export async function runScheduledSheetReports(
     orderBy: { createdAt: "asc" },
   });
 
-  // Nếu có bất kỳ hồ sơ nào thuộc ADMIN -> chỉ quét toàn bộ TKQC công ty 1 LẦN DUY NHẤT cho tất cả
+  // Nếu syncFromFacebook === false (tự làm mới nhanh từ DB khi mở tab): bỏ qua gọi Meta API, chạy < 0.3 giây!
   const adminConfig = configs.find((c) => c.owner?.role === "ADMIN");
-  const sharedCompanyFetch = adminConfig
-    ? await fetchOwnerFacebookInsightsForDate(adminConfig.ownerId, resolvedDateYmd)
-    : null;
+  const sharedCompanyFetch =
+    shouldSyncFb && adminConfig
+      ? await fetchOwnerFacebookInsightsForDate(adminConfig.ownerId, resolvedDateYmd)
+      : null;
 
   const ownerFetchCache = new Map<
     string,
@@ -1009,6 +1017,19 @@ export async function runScheduledSheetReports(
 
   const results: SheetPushResult[] = [];
   for (const cfg of configs) {
+    if (!shouldSyncFb) {
+      const res = await pushSheetReportForConfig({
+        configId: cfg.id,
+        timeSlot,
+        dateYmd: resolvedDateYmd,
+        syncFromFacebook: false,
+        dryRun: false,
+        pushToSheet: options?.pushToSheet !== false,
+      });
+      results.push(res);
+      continue;
+    }
+
     let fetched = sharedCompanyFetch;
     if (!fetched || cfg.owner?.role !== "ADMIN") {
       // Nếu là hồ sơ của USER (không phải ADMIN) thì lọc lại từ sharedCompanyFetch theo ownerId hoặc quét riêng
@@ -1053,9 +1074,9 @@ export async function runScheduledSheetReports(
     results.push(res);
   }
 
-  // Gửi tóm tắt chốt mốc 17h / 24h sang Telegram Bot (nếu đã bật)
+  // Gửi tóm tắt chốt mốc 17h / 24h sang Telegram Bot (nếu đã bật & không phải auto-refresh ngầm)
   const succeededResults = results.filter((r) => r.ok && r.items.length > 0);
-  if (succeededResults.length > 0) {
+  if (shouldSendTg && succeededResults.length > 0) {
     await sendHourlySummaryToTelegram({
       timeSlot,
       dateStr: ymdToDmy(resolvedDateYmd),

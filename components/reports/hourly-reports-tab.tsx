@@ -284,6 +284,40 @@ export default function HourlyReportsTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Tự động chốt ngầm dữ liệu hôm nay từ DB vào bảng khung giờ khi mở tab hoặc khi AutoSyncProvider vừa quét FB xong
+  useEffect(() => {
+    let cancelled = false;
+    async function silentRefreshTodayFromDb() {
+      try {
+        await fetch("/api/sheet-reports/push", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            runAll: true,
+            timeSlot: "17h",
+            dateYmd: getLocalVnDateYmd(0),
+            syncFromFacebook: false,
+            pushToSheet: false,
+            sendTelegram: false,
+          }),
+        });
+        if (!cancelled) {
+          loadEntries();
+        }
+      } catch {
+        // ignore silent refresh errors
+      }
+    }
+
+    silentRefreshTodayFromDb();
+    const onSynced = () => silentRefreshTodayFromDb();
+    window.addEventListener("autoads:synced", onSynced);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("autoads:synced", onSynced);
+    };
+  }, [loadEntries]);
+
   useEffect(() => {
     loadEntries();
   }, [loadEntries]);
@@ -557,15 +591,30 @@ export default function HourlyReportsTab() {
     [entries]
   );
 
-  const visibleEntries = useMemo(() => {
+  const selectedRunProfile = useMemo(
+    () => (runTargetId !== "ALL" ? profiles.find((p) => p.id === runTargetId) || null : null),
+    [profiles, runTargetId]
+  );
+
+  const entriesScopedToProfile = useMemo(() => {
+    if (!selectedRunProfile) return entries;
+    const targetLabel = (selectedRunProfile.staffLabel || selectedRunProfile.profileName || "").trim().toLowerCase();
     return entries.filter((e) => {
+      if (e.configId && e.configId === selectedRunProfile.id) return true;
+      const entryLabel = (e.staffLabel || e.owner?.name || "").trim().toLowerCase();
+      return Boolean(targetLabel && entryLabel === targetLabel);
+    });
+  }, [entries, selectedRunProfile]);
+
+  const visibleEntries = useMemo(() => {
+    return entriesScopedToProfile.filter((e) => {
       const label = e.staffLabel || e.owner?.name || "";
       if (filterStaff !== "all" && label !== filterStaff) return false;
       if (filterBranch !== "all" && (e.branch || "ALL") !== filterBranch) return false;
       if (filterService !== "all" && e.serviceName !== filterService) return false;
       return true;
     });
-  }, [entries, filterStaff, filterBranch, filterService]);
+  }, [entriesScopedToProfile, filterStaff, filterBranch, filterService]);
 
   const totals = useMemo(() => {
     const msg = visibleEntries.reduce((s, e) => s + (e.msg || 0), 0);
@@ -1223,14 +1272,16 @@ export default function HourlyReportsTab() {
 
       {viewMode === "executive" ? (
         <HourlyExecutiveView
-          entries={entries.filter(
+          entries={entriesScopedToProfile.filter(
             (e) => filterBranch === "all" || (e.branch || "ALL") === filterBranch
           )}
           selectedSlot={execSlot}
           onChangeSlot={setExecSlot}
           branchCode={filterBranch}
           branchLabel={
-            filterBranch === "HN"
+            selectedRunProfile
+              ? selectedRunProfile.profileName
+              : filterBranch === "HN"
               ? "Hà Nội"
               : filterBranch === "HCM"
               ? "TP.HCM"

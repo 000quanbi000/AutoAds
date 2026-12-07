@@ -27,9 +27,12 @@ export async function POST(request: Request) {
 
     // Chế độ 1-Click: Chốt & Đẩy TẤT CẢ hồ sơ nhân sự đang bật (chỉ quét Facebook 1 lần duy nhất!)
     if (runAll) {
+      const sendTelegram = body.sendTelegram !== false;
       const batchRes = await runScheduledSheetReports(timeSlot, dateYmd, {
         ownerId: isAdmin ? undefined : session.user.id,
         pushToSheet,
+        syncFromFacebook,
+        sendTelegram,
       });
       return NextResponse.json({
         ok: batchRes.failed === 0 && batchRes.totalConfigs > 0,
