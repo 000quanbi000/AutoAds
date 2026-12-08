@@ -133,6 +133,7 @@
   - Mã hóa `webhookSecret` bằng `AES-256-GCM`, không trả secret gốc ra trình duyệt ở `GET /api/sheet-reports/config` và chặn SSRF (chỉ cho phép `https://script.google.com/...`).
   - Chuẩn hóa xác thực `CRON_SECRET` bằng `crypto.timingSafeEqual` chống Timing Attack, gắn `Cache-Control: no-store` cho toàn bộ `/api/:path*`, và thêm Rate Limit cho `/api/facebook/discover` & `/api/telegram`.
 - **Tắt gửi cảnh báo qua Gmail, chuyển 100% sang Telegram Bot** ([lib/notifications.ts](lib/notifications.ts), [lib/cpa-monitor.ts](lib/cpa-monitor.ts), [settings-client.tsx](components/settings/settings-client.tsx)): Thêm cờ `EMAIL_ALERTS_DISABLED` (mặc định tắt, mở lại bằng `ENABLE_EMAIL_ALERTS="true"`), bỏ bước gửi Gmail SMTP/Resend khi cảnh báo CPA/DANGER và dồn toàn bộ cảnh báo (đã khử trùng lặp chiến dịch) về Telegram Bot.
+- **Khớp 100% chỉ số MSG & BĐTT với Trình quản lý quảng cáo Facebook (2026-12-08)** ([lib/facebook-api.ts](lib/facebook-api.ts)): Thêm `use_unified_attribution_setting=true` vào toàn bộ 4 truy vấn `/insights` (để lấy đủ lượt chuyển đổi/tin nhắn có chú thích `[2]` theo cửa sổ phân bổ hợp nhất giống Ads Manager) và gỡ bộ lọc `spend > 0` để không bỏ sót các camp 0đ trong ngày vẫn phát sinh MSG/BĐTT phân bổ 7 ngày.
 
 ---
 

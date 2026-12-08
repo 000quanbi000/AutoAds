@@ -242,9 +242,6 @@ export interface FbSyncOptions {
 }
 
 const META_RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80004]);
-const SPEND_GT_ZERO_FILTER = JSON.stringify([
-  { field: "spend", operator: "GREATER_THAN", value: 0 },
-]);
 
 /**
  * Đọc phần trăm tải hạn mức từ Meta Response Headers (X-Business-Use-Case-Usage, X-Ad-Account-Usage, X-App-Usage)
@@ -487,7 +484,7 @@ export async function syncFacebookCampaignsDetailed(
       "campaign_id,campaign_name,spend,impressions,clicks,frequency,ctr,cpm,actions,action_values";
     const firstInsightsUrl =
       `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
-      `?level=campaign&${timeQuery}&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
+      `?level=campaign&${timeQuery}&use_unified_attribution_setting=true` +
       `&fields=${encodeURIComponent(insightsFields)}&limit=1000`;
 
     // Truyền Token qua Authorization Bearer Header, không đưa lên URL
@@ -997,7 +994,7 @@ export async function syncFacebookCampaignsBatch(
           : `act_${acc.fbAccountId!}`;
         return (
           `${fbId}/insights?level=campaign&${timeQuery}` +
-          `&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
+          `&use_unified_attribution_setting=true` +
           `&fields=${encodeURIComponent(insightsFields)}&limit=1000`
         );
       });
@@ -1256,7 +1253,7 @@ export async function fetchFacebookCampaignInsightsForRange(
   const fields = "campaign_id,campaign_name,spend,actions";
   const firstUrl =
     `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
-    `?level=campaign&${timeQuery}&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
+    `?level=campaign&${timeQuery}&use_unified_attribution_setting=true` +
     `&fields=${encodeURIComponent(fields)}&limit=1000`;
 
   const firstRes = await fetchMetaJsonWithRetry(firstUrl, 2, plainToken);
@@ -1419,7 +1416,7 @@ export async function fetchFacebookCampaignInsightsBatch(
           : `act_${acc.fbAccountId!}`;
         return (
           `${fbId}/insights?level=campaign&${timeQuery}` +
-          `&filtering=${encodeURIComponent(SPEND_GT_ZERO_FILTER)}` +
+          `&use_unified_attribution_setting=true` +
           `&fields=${encodeURIComponent(fields)}&limit=1000`
         );
       });
