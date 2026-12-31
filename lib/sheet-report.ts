@@ -438,38 +438,12 @@ export function aggregateCampaignsByServices(
   return { items, unmatchedCampaigns };
 }
 
-/**
- * Tách danh sách ID TKQC hoặc 4-5 số cuối ID Ads (VD: "0397, 0229, 30581" hoặc "act_1234560397")
- */
-export function parseAssignedIdTokens(raw?: string | null): string[] {
-  if (!raw) return [];
-  return Array.from(
-    new Set(
-      raw
-        .split(/[\s,;]+/)
-        .map((x) => x.trim().replace(/^act_/i, ""))
-        .filter((x) => x.length >= 3)
-    )
-  );
-}
+import {
+  parseAssignedIdTokens,
+  adAccountMatchesAssignedIds,
+} from "@/lib/attribution-utils";
 
-/**
- * Kiểm tra fbAccountId có khớp với danh sách ID Ads (hoặc 4-5 số cuối ID Ads) của nhân sự không.
- */
-export function adAccountMatchesAssignedIds(
-  fbAccountId: string | null | undefined,
-  assignedIds: string | null | undefined
-): boolean {
-  const tokens = parseAssignedIdTokens(assignedIds);
-  if (tokens.length === 0 || !fbAccountId) return false;
-  const clean = fbAccountId.trim().replace(/^act_/i, "");
-  return tokens.some(
-    (tok) =>
-      clean === tok ||
-      (tok.length >= 4 && clean.endsWith(tok)) ||
-      (clean.length >= 4 && tok.endsWith(clean))
-  );
-}
+export { parseAssignedIdTokens, adAccountMatchesAssignedIds };
 
 /**
  * Quét trực tiếp số liệu insights 1 ngày từ Facebook cho toàn bộ TKQC của 1 ownerId

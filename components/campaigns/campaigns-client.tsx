@@ -41,6 +41,8 @@ interface Campaign {
   clicks: number;
   conversions: number;
   revenue: number;
+  actualVisits?: number;
+  actualRevenue?: number;
   cpa: number;
   roas: number;
   frequency?: number;
@@ -395,6 +397,7 @@ export default function CampaignsClient({
                 <th className="px-3 py-4 text-right">Ngân sách</th>
                 <th className="px-3 py-4 text-right">Chi tiêu</th>
                 <th className="px-3 py-4 text-right">CP/BĐTT</th>
+                <th className="px-3 py-4 text-right text-emerald-400">Doanh thu / ROAS thực</th>
                 <th className="px-2.5 py-4 text-right">Freq</th>
                 <th className="px-2.5 py-4 text-right">CTR</th>
                 <th className="px-2.5 py-4 text-right">CPM</th>
@@ -501,6 +504,38 @@ export default function CampaignsClient({
                     {/* CPA */}
                     <td className="px-3 py-4 text-right text-slate-300 tabular-nums">
                       {c.cpa > 0 ? `${c.cpa.toLocaleString()} đ` : "-"}
+                    </td>
+
+                    {/* Real Revenue & Real ROAS (từ Pancake / Tổng đài) */}
+                    <td className="px-3 py-4 text-right tabular-nums whitespace-nowrap">
+                      {(c.actualRevenue || 0) > 0 || (c.actualVisits || 0) > 0 ? (
+                        <div>
+                          <span className="font-bold text-emerald-300">
+                            {Math.round(c.actualRevenue || 0).toLocaleString()} đ
+                          </span>
+                          <div className="flex items-center justify-end gap-1.5 mt-0.5 text-[10px]">
+                            {(c.actualVisits || 0) > 0 && (
+                              <span className="text-indigo-300">{c.actualVisits} khách</span>
+                            )}
+                            {c.spend > 0 && (c.actualRevenue || 0) > 0 && (
+                              <span
+                                className={cn(
+                                  "rounded px-1 py-0.2 font-bold",
+                                  (c.actualRevenue || 0) / c.spend >= 4
+                                    ? "bg-emerald-500/20 text-emerald-300"
+                                    : (c.actualRevenue || 0) / c.spend >= 2
+                                    ? "bg-amber-500/20 text-amber-300"
+                                    : "bg-rose-500/20 text-rose-300"
+                                )}
+                              >
+                                {((c.actualRevenue || 0) / c.spend).toFixed(2)}x
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
                     </td>
 
                     {/* Frequency */}

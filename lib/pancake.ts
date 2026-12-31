@@ -3,6 +3,9 @@ import { decryptToken, redactSecrets } from "@/lib/crypto";
 import { resolveFacebookAdIdsBatch, type ResolvedFbAdInfo } from "@/lib/facebook-api";
 import { adAccountMatchesAssignedIds, parseServiceRules } from "@/lib/sheet-report";
 
+import { normalizeVnPhone } from "@/lib/attribution-utils";
+export { normalizeVnPhone };
+
 function normKey(s: string): string {
   return String(s || "")
     .normalize("NFD")
@@ -10,20 +13,6 @@ function normKey(s: string): string {
     .replace(/đ/gi, "d")
     .toLowerCase()
     .trim();
-}
-
-/**
- * Chuẩn hóa số điện thoại Việt Nam về dạng 0xxxxxxxxx (VD: +84 912.345.678 -> 0912345678)
- */
-export function normalizeVnPhone(raw: unknown): string | null {
-  const digits = String(raw || "").replace(/[^\d]/g, "");
-  if (!digits) return null;
-  let normalized = digits;
-  if (normalized.startsWith("84") && normalized.length >= 10 && normalized.length <= 12) {
-    normalized = "0" + normalized.slice(2);
-  }
-  if (normalized.length < 9 || normalized.length > 11) return null;
-  return normalized;
 }
 
 /**
