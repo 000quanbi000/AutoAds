@@ -56,7 +56,7 @@ export async function GET(request: Request) {
         { timeSlot: "asc" },
         { serviceName: "asc" },
       ],
-      take: 500,
+      take: 5000,
     });
 
     return NextResponse.json({ entries });

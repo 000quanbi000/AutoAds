@@ -43,6 +43,8 @@ export async function POST(request: Request) {
       sinceYmd,
       untilYmd,
       syncedAccounts: result.syncedAccounts,
+      syncErrors: result.syncErrors || 0,
+      firstError: result.firstError || null,
       totalAccounts: result.totalAccounts,
       profileCount: result.profileCount,
       entries: result.entries,

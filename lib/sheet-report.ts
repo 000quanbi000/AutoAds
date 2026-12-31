@@ -495,10 +495,12 @@ export async function fetchOwnerFacebookInsightsForDate(
 
   // Ưu tiên lọc thẳng theo danh sách ID Ads (4-5 số cuối hoặc full act_xxx) nếu nhân sự đã khai báo -> siêu nhanh & chính xác 100%
   const assignedTokens = parseAssignedIdTokens(filterHint?.assignedAdAccountIds);
+  const isMultiDayRange = Boolean(untilYmd && untilYmd !== dateYmd);
 
-  // Nếu chưa khai báo ID Ads nhưng có staffKeywords: chỉ gọi Meta API cho các TKQC có chiến dịch của nhân sự đó
+  // Chỉ thu hẹp TKQC theo db.campaign (chiến dịch hôm nay) khi quét 1 ngày đơn lẻ;
+  // Khi quét khoảng nhiều ngày (VD 1/10 -> 31/12), PHẢI quét đủ toàn bộ TKQC để không bỏ sót các TKQC chạy tháng cũ!
   let targetAdAccountIds: Set<string> | null = null;
-  if (assignedTokens.length === 0 && filterHint?.staffKeywords && filterHint.staffKeywords.trim().length > 0) {
+  if (!isMultiDayRange && assignedTokens.length === 0 && filterHint?.staffKeywords && filterHint.staffKeywords.trim().length > 0) {
     const dbCamps = await db.campaign.findMany({
       where: isAdmin ? {} : { adAccount: { ownerId } },
       select: { adAccountId: true, name: true },
@@ -1226,19 +1228,11 @@ export async function buildLiveExecutiveRangeReport(params: {
     };
   }
 
-  // Quét 1 phát duy nhất toàn bộ khoảng sinceYmd -> untilYmd qua Meta Graph Batch API (25 TK/POST)
-  const singleConfig = configs.length === 1 ? configs[0] : null;
-  const fetchOwnerId = isAdmin ? configs[0].ownerId : ownerId;
+  // Quét 1 phát duy nhất toàn bộ khoảng sinceYmd -> untilYmd qua Meta Graph Batch API (luôn dùng ownerId của phiên đăng nhập để đảm bảo quyền ADMIN quét đủ mọi TKQC)
   const fetched = await fetchOwnerFacebookInsightsForDate(
-    fetchOwnerId,
+    ownerId,
     sinceYmd,
-    singleConfig
-      ? {
-          staffKeywords: singleConfig.staffKeywords,
-          branchFilter: singleConfig.branchFilter,
-          assignedAdAccountIds: singleConfig.assignedAdAccountIds,
-        }
-      : undefined,
+    undefined,
     untilYmd
   );
 
@@ -1340,6 +1334,8 @@ export async function buildLiveExecutiveRangeReport(params: {
     ok: true,
     entries,
     syncedAccounts: fetched.syncedAccounts,
+    syncErrors: fetched.syncErrors,
+    firstError: fetched.firstError,
     totalAccounts: fetched.totalAccounts,
     profileCount: configs.length,
   };

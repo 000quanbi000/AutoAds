@@ -1267,7 +1267,8 @@ export async function fetchFacebookCampaignInsightsForRange(
     accessToken: string | null;
   },
   since: string,
-  until: string
+  until: string,
+  pageLimit = 200
 ): Promise<{ ok: boolean; items: CampaignInsightSnapshotItem[]; error?: string }> {
   if (!adAccount.fbAccountId || !adAccount.accessToken) {
     return { ok: false, items: [], error: "Thiếu fbAccountId hoặc Access Token." };
@@ -1285,9 +1286,17 @@ export async function fetchFacebookCampaignInsightsForRange(
   const firstUrl =
     `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
     `?level=campaign&${timeQuery}&use_unified_attribution_setting=true` +
-    `&fields=${encodeURIComponent(fields)}&limit=1000`;
+    `&fields=${encodeURIComponent(fields)}&limit=${pageLimit}`;
 
-  const firstRes = await fetchMetaJsonWithRetry(firstUrl, 2, plainToken);
+  let firstRes = await fetchMetaJsonWithRetry(firstUrl, 2, plainToken);
+  // Nếu Meta báo quá nhiều dữ liệu (HTTP 400 / code 1) khi quét khoảng ngày dài -> tự giảm limit xuống 50 và thử lại
+  if (!firstRes.ok && pageLimit > 50) {
+    const smallerUrl =
+      `https://graph.facebook.com/${FB_GRAPH_VERSION}/${fbAccountId}/insights` +
+      `?level=campaign&${timeQuery}&use_unified_attribution_setting=true` +
+      `&fields=${encodeURIComponent(fields)}&limit=50`;
+    firstRes = await fetchMetaJsonWithRetry(smallerUrl, 2, plainToken);
+  }
   if (!firstRes.ok) {
     return {
       ok: false,
@@ -1299,7 +1308,7 @@ export async function fetchFacebookCampaignInsightsForRange(
   const rows: RawInsightRow[] = Array.isArray(firstRes.data?.data) ? [...firstRes.data.data] : [];
   let nextUrl: string | null = firstRes.data?.paging?.next || null;
   let guard = 0;
-  while (nextUrl && guard < 10) {
+  while (nextUrl && guard < 25) {
     guard++;
     const pageRes = await fetchMetaJsonWithRetry(nextUrl);
     if (!pageRes.ok) break;
@@ -1396,7 +1405,10 @@ export async function fetchFacebookCampaignInsightsBatch(
 
   const timeQuery = `time_range=${encodeURIComponent(JSON.stringify({ since, until }))}`;
   const fields = "campaign_id,campaign_name,spend,actions";
-  const META_BATCH_SIZE = 25;
+  // Khoảng nhiều ngày (VD 3 tháng / 1 năm) dùng lô 10 TK & limit=200 để Meta không trả lỗi "reduce the amount of data"
+  const isMultiDay = since !== until;
+  const META_BATCH_SIZE = isMultiDay ? 10 : 25;
+  const PAGE_LIMIT = isMultiDay ? 200 : 500;
 
   const parseRows = (
     rows: RawInsightRow[],
@@ -1448,7 +1460,7 @@ export async function fetchFacebookCampaignInsightsBatch(
         return (
           `${fbId}/insights?level=campaign&${timeQuery}` +
           `&use_unified_attribution_setting=true` +
-          `&fields=${encodeURIComponent(fields)}&limit=1000`
+          `&fields=${encodeURIComponent(fields)}&limit=${PAGE_LIMIT}`
         );
       });
 
@@ -1479,19 +1491,15 @@ export async function fetchFacebookCampaignInsightsBatch(
         const sub = batchRes.responses[k];
 
         if (!sub || !sub.ok) {
-          if (sub?.isRateLimit || (sub && sub.code >= 500)) {
-            const retry = await fetchFacebookCampaignInsightsForRange(acc, since, until);
-            if (retry.ok) {
-              syncedAccounts++;
-              items.push(...retry.items);
-            } else {
-              syncErrors++;
-              if (!firstError && retry.error) firstError = retry.error;
-            }
+          // Tự động fallback gọi lẻ với limit nhỏ (100 -> 50) cho mọi lỗi tạm thời / quá tải dữ liệu (kể cả HTTP 400 reduce data)
+          const retry = await fetchFacebookCampaignInsightsForRange(acc, since, until, 100);
+          if (retry.ok) {
+            syncedAccounts++;
+            items.push(...retry.items);
           } else {
             syncErrors++;
-            const msg = sub?.data?.error?.message || `Meta API HTTP ${sub?.code ?? 500}`;
-            if (!firstError) firstError = msg;
+            const msg = retry.error || sub?.data?.error?.message || `Meta API HTTP ${sub?.code ?? 500}`;
+            if (!firstError) firstError = `${acc.name}: ${msg}`;
           }
           continue;
         }
@@ -1499,7 +1507,7 @@ export async function fetchFacebookCampaignInsightsBatch(
         const rows: RawInsightRow[] = Array.isArray(sub.data?.data) ? [...sub.data.data] : [];
         let nextUrl: string | null = sub.data?.paging?.next || null;
         let guard = 0;
-        while (nextUrl && guard < 10) {
+        while (nextUrl && guard < 25) {
           guard++;
           const pageRes = await fetchMetaJsonWithRetry(nextUrl);
           if (!pageRes.ok) break;
