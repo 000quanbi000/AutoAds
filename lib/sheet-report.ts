@@ -1167,13 +1167,13 @@ export async function runScheduledSheetReports(
     results.push(res);
   }
 
-  // Gửi tóm tắt chốt mốc 17h / 24h sang Telegram Bot (nếu đã bật & không phải auto-refresh ngầm)
-  const succeededResults = results.filter((r) => r.ok && r.items.length > 0);
-  if (shouldSendTg && succeededResults.length > 0) {
+  // Gửi ảnh báo cáo khung giờ 17h / 24h sang Telegram Bot cho TẤT CẢ nhân sự có dữ liệu Facebook (không loại nhân sự nào chỉ vì lỗi đẩy tab Google Sheet!)
+  const telegramResults = results.filter((r) => r.items.length > 0);
+  if (shouldSendTg && telegramResults.length > 0) {
     await sendHourlySummaryToTelegram({
       timeSlot,
       dateStr: ymdToDmy(resolvedDateYmd),
-      results: succeededResults,
+      results: telegramResults,
     }).catch(() => {});
   }
 
