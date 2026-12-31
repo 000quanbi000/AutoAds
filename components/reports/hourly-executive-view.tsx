@@ -1,7 +1,20 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Printer, Download, BarChart2, Users, Send, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
+import {
+  Printer,
+  Download,
+  BarChart2,
+  Users,
+  Send,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
+  Banknote,
+  Save,
+  X,
+  Code2,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface HourlySummaryEntry {
@@ -14,6 +27,8 @@ export interface HourlySummaryEntry {
   msg: number;
   spend: number;
   purchases: number;
+  actualVisits?: number;
+  actualRevenue?: number;
   owner?: { name: string | null } | null;
 }
 
@@ -22,6 +37,8 @@ interface ServiceAgg {
   msg: number;
   spend: number;
   purchases: number;
+  actualVisits: number;
+  actualRevenue: number;
 }
 
 interface StaffBlock {
@@ -30,6 +47,8 @@ interface StaffBlock {
   totalMsg: number;
   totalSpend: number;
   totalPurchases: number;
+  totalVisits: number;
+  totalRevenue: number;
 }
 
 const STAFF_HEADER_COLORS = [
@@ -67,6 +86,7 @@ export default function HourlyExecutiveView({
   branchLabel,
   sinceYmd,
   untilYmd,
+  onActualsSaved,
 }: {
   entries: HourlySummaryEntry[];
   selectedSlot: "17h" | "24h";
@@ -75,9 +95,78 @@ export default function HourlyExecutiveView({
   branchLabel: string;
   sinceYmd: string;
   untilYmd: string;
+  onActualsSaved?: () => void;
 }) {
   const [sendingTg, setSendingTg] = useState(false);
   const [tgNotice, setTgNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Modal đối soát Khách đến viện & Doanh thu thực
+  const [actualModalOpen, setActualModalOpen] = useState(false);
+  const [savingActuals, setSavingActuals] = useState(false);
+  const [showWebhookHelp, setShowWebhookHelp] = useState(false);
+  const [draftActuals, setDraftActuals] = useState<
+    Record<string, { visits: string; revenue: string }>
+  >({});
+
+  function openActualsModal() {
+    const init: Record<string, { visits: string; revenue: string }> = {};
+    for (const e of slotEntries) {
+      init[e.id] = {
+        visits: String(e.actualVisits || 0),
+        revenue: String(Math.round(e.actualRevenue || 0)),
+      };
+    }
+    setDraftActuals(init);
+    setActualModalOpen(true);
+  }
+
+  async function handleSaveActuals() {
+    setSavingActuals(true);
+    setTgNotice(null);
+    try {
+      const origMap = new Map(slotEntries.map((e) => [e.id, e]));
+      const items = Object.entries(draftActuals)
+        .map(([id, val]) => ({
+          id,
+          actualVisits: Math.max(0, Math.round(Number(val.visits) || 0)),
+          actualRevenue: Math.max(0, Math.round(Number(val.revenue) || 0)),
+        }))
+        .filter((item) => {
+          const orig = origMap.get(item.id);
+          if (!orig) return true;
+          return (
+            item.actualVisits !== (orig.actualVisits || 0) ||
+            item.actualRevenue !== Math.round(orig.actualRevenue || 0)
+          );
+        });
+
+      if (items.length === 0) {
+        setActualModalOpen(false);
+        setSavingActuals(false);
+        return;
+      }
+      const res = await fetch("/api/sheet-reports/actuals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.success) {
+        setTgNotice({ type: "error", text: d.error || "Không thể lưu số liệu đối soát." });
+      } else {
+        setActualModalOpen(false);
+        setTgNotice({
+          type: "success",
+          text: d.message || "Đã cập nhật Khách đến & Doanh thu thực!",
+        });
+        onActualsSaved?.();
+      }
+    } catch {
+      setTgNotice({ type: "error", text: "Lỗi kết nối khi lưu số liệu đối soát." });
+    } finally {
+      setSavingActuals(false);
+    }
+  }
 
   async function handleSendImageToTelegram() {
     setSendingTg(true);
@@ -125,10 +214,14 @@ export default function HourlyExecutiveView({
         msg: 0,
         spend: 0,
         purchases: 0,
+        actualVisits: 0,
+        actualRevenue: 0,
       };
       curSvc.msg += e.msg || 0;
       curSvc.spend += e.spend || 0;
       curSvc.purchases += e.purchases || 0;
+      curSvc.actualVisits += e.actualVisits || 0;
+      curSvc.actualRevenue += e.actualRevenue || 0;
       svcMap.set(svcName, curSvc);
 
       let stSvcMap = staffMap.get(staffName);
@@ -141,10 +234,14 @@ export default function HourlyExecutiveView({
         msg: 0,
         spend: 0,
         purchases: 0,
+        actualVisits: 0,
+        actualRevenue: 0,
       };
       curStSvc.msg += e.msg || 0;
       curStSvc.spend += e.spend || 0;
       curStSvc.purchases += e.purchases || 0;
+      curStSvc.actualVisits += e.actualVisits || 0;
+      curStSvc.actualRevenue += e.actualRevenue || 0;
       stSvcMap.set(svcName, curStSvc);
     }
 
@@ -154,8 +251,10 @@ export default function HourlyExecutiveView({
         msg: acc.msg + r.msg,
         spend: acc.spend + r.spend,
         purchases: acc.purchases + r.purchases,
+        actualVisits: acc.actualVisits + r.actualVisits,
+        actualRevenue: acc.actualRevenue + r.actualRevenue,
       }),
-      { msg: 0, spend: 0, purchases: 0 }
+      { msg: 0, spend: 0, purchases: 0, actualVisits: 0, actualRevenue: 0 }
     );
 
     const staffBlocks: StaffBlock[] = Array.from(staffMap.entries())
@@ -164,7 +263,9 @@ export default function HourlyExecutiveView({
         const totalMsg = rows.reduce((s, r) => s + r.msg, 0);
         const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
         const totalPurchases = rows.reduce((s, r) => s + r.purchases, 0);
-        return { staffName, rows, totalMsg, totalSpend, totalPurchases };
+        const totalVisits = rows.reduce((s, r) => s + r.actualVisits, 0);
+        const totalRevenue = rows.reduce((s, r) => s + r.actualRevenue, 0);
+        return { staffName, rows, totalMsg, totalSpend, totalPurchases, totalVisits, totalRevenue };
       })
       .sort((a, b) => b.totalSpend - a.totalSpend);
 
@@ -176,7 +277,7 @@ export default function HourlyExecutiveView({
       [`BÁO CÁO TỔNG HỢP KHUNG GIỜ ${selectedSlot.toUpperCase()} (${formatDmy(sinceYmd)} -> ${formatDmy(untilYmd)}) - ${branchLabel}`],
       [],
       ["1. BÁO CÁO CHI TIẾT KÊNH FACEBOOK (TỔNG)"],
-      ["Dịch vụ", "MSG", "Chi phí", "Chi phí/MSG", "BĐTT", "Chi phí/BĐTT", "% CĐ (BĐTT/MSG)"],
+      ["Dịch vụ", "MSG", "Chi phí", "Chi phí/MSG", "BĐTT", "Chi phí/BĐTT", "% CĐ (BĐTT/MSG)", "Khách đến", "Doanh thu thực", "ROAS thực"],
       ...totalByService.map((r) => [
         r.serviceName,
         String(r.msg),
@@ -185,6 +286,9 @@ export default function HourlyExecutiveView({
         String(r.purchases),
         r.purchases > 0 ? String(Math.round(r.spend / r.purchases)) : "0",
         formatPct(r.purchases, r.msg),
+        String(r.actualVisits),
+        String(Math.round(r.actualRevenue)),
+        r.spend > 0 && r.actualRevenue > 0 ? (r.actualRevenue / r.spend).toFixed(2) + "x" : "0",
       ]),
       [
         "TỔNG",
@@ -194,6 +298,11 @@ export default function HourlyExecutiveView({
         String(grandTotal.purchases),
         grandTotal.purchases > 0 ? String(Math.round(grandTotal.spend / grandTotal.purchases)) : "0",
         formatPct(grandTotal.purchases, grandTotal.msg),
+        String(grandTotal.actualVisits),
+        String(Math.round(grandTotal.actualRevenue)),
+        grandTotal.spend > 0 && grandTotal.actualRevenue > 0
+          ? (grandTotal.actualRevenue / grandTotal.spend).toFixed(2) + "x"
+          : "0",
       ],
       [],
       ["2. BÁO CÁO CHI TIẾT TỪNG NHÂN VIÊN"],
@@ -278,6 +387,16 @@ export default function HourlyExecutiveView({
 
           <button
             type="button"
+            onClick={openActualsModal}
+            disabled={slotEntries.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-amber-900/30 transition hover:bg-amber-500 disabled:opacity-50 cursor-pointer"
+          >
+            <Banknote className="h-3.5 w-3.5" />
+            Nhập Khách đến / Doanh thu
+          </button>
+
+          <button
+            type="button"
             onClick={handleSendImageToTelegram}
             disabled={sendingTg || totalByService.length === 0}
             className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-sky-900/30 transition hover:bg-sky-500 disabled:opacity-50"
@@ -336,6 +455,49 @@ export default function HourlyExecutiveView({
         </div>
       ) : (
         <>
+          {/* ── THẺ KPI ĐỐI SOÁT DOANH THU THỰC & ROAS THỰC (HIỆN KHI ĐÃ NHẬP/ĐỒNG BỘ SALE) ── */}
+          {(grandTotal.actualVisits > 0 || grandTotal.actualRevenue > 0) && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-indigo-800/60 bg-indigo-950/30 p-3.5">
+                <p className="text-[11px] font-semibold text-indigo-300">Khách đến viện (Thực tế)</p>
+                <p className="mt-1 text-xl font-black text-white">
+                  {grandTotal.actualVisits.toLocaleString("vi-VN")} <span className="text-xs font-normal text-slate-400">khách</span>
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-800/60 bg-amber-950/30 p-3.5">
+                <p className="text-[11px] font-semibold text-amber-300">Chi phí / Khách đến</p>
+                <p className="mt-1 text-xl font-black text-amber-300">
+                  {grandTotal.actualVisits > 0
+                    ? `${formatVnd(grandTotal.spend / grandTotal.actualVisits)} đ`
+                    : "—"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-800/60 bg-emerald-950/30 p-3.5">
+                <p className="text-[11px] font-semibold text-emerald-300">Doanh thu chốt thực</p>
+                <p className="mt-1 text-xl font-black text-emerald-400">
+                  {formatVnd(grandTotal.actualRevenue)} đ
+                </p>
+              </div>
+              <div className="rounded-xl border border-sky-800/60 bg-sky-950/30 p-3.5">
+                <p className="text-[11px] font-semibold text-sky-300">ROAS thực (Doanh thu / Ads)</p>
+                <p
+                  className={cn(
+                    "mt-1 text-xl font-black",
+                    grandTotal.spend > 0 && grandTotal.actualRevenue / grandTotal.spend >= 4
+                      ? "text-emerald-400"
+                      : grandTotal.spend > 0 && grandTotal.actualRevenue / grandTotal.spend >= 2
+                      ? "text-amber-300"
+                      : "text-rose-400"
+                  )}
+                >
+                  {grandTotal.spend > 0
+                    ? `${(grandTotal.actualRevenue / grandTotal.spend).toFixed(2)}x`
+                    : "—"}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* ── PHẦN 1: BÁO CÁO CHI TIẾT KÊNH FACEBOOK (TỔNG THEO DỊCH VỤ) ── */}
           <div className="rounded-2xl border border-slate-800 bg-[#1e293b]/60 p-5 shadow-xl">
             <h4 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-emerald-300">
@@ -344,7 +506,7 @@ export default function HourlyExecutiveView({
             </h4>
 
             <div className="overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-950/70">
-              <table className="w-full min-w-[680px] text-left text-xs">
+              <table className="w-full min-w-[820px] text-left text-xs">
                 <thead className="bg-emerald-700/85 text-white">
                   <tr>
                     <th className="px-3.5 py-2.5 font-bold uppercase">{branchLabel}</th>
@@ -353,13 +515,17 @@ export default function HourlyExecutiveView({
                     <th className="px-3 py-2.5 text-right font-bold">Chi phí/MSG</th>
                     <th className="px-3 py-2.5 text-right font-bold">BĐTT</th>
                     <th className="px-3 py-2.5 text-right font-bold">Chi phí/BĐTT</th>
-                    <th className="px-3 py-2.5 text-right font-bold">% CĐ (BĐTT/MSG)</th>
+                    <th className="px-3 py-2.5 text-right font-bold">% CĐ</th>
+                    <th className="px-3 py-2.5 text-right font-bold bg-indigo-900/60">Khách đến</th>
+                    <th className="px-3 py-2.5 text-right font-bold bg-indigo-900/60">Doanh thu thực</th>
+                    <th className="px-3 py-2.5 text-right font-bold bg-indigo-900/60">ROAS thực</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80">
                   {totalByService.map((row) => {
                     const cpMsg = row.msg > 0 ? row.spend / row.msg : 0;
                     const cpBuy = row.purchases > 0 ? row.spend / row.purchases : 0;
+                    const realRoas = row.spend > 0 && row.actualRevenue > 0 ? row.actualRevenue / row.spend : 0;
                     return (
                       <tr key={row.serviceName} className="hover:bg-slate-900/70">
                         <td className="px-3.5 py-2.5 font-bold text-white uppercase">{row.serviceName}</td>
@@ -381,6 +547,26 @@ export default function HourlyExecutiveView({
                         <td className="px-3 py-2.5 text-right font-bold text-rose-300">
                           {formatPct(row.purchases, row.msg)}
                         </td>
+                        <td className="px-3 py-2.5 text-right font-bold text-indigo-300">
+                          {row.actualVisits > 0 ? row.actualVisits.toLocaleString("vi-VN") : "—"}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-bold text-emerald-300">
+                          {row.actualRevenue > 0 ? formatVnd(row.actualRevenue) : "—"}
+                        </td>
+                        <td
+                          className={cn(
+                            "px-3 py-2.5 text-right font-black",
+                            realRoas >= 4
+                              ? "text-emerald-400"
+                              : realRoas >= 2
+                              ? "text-amber-300"
+                              : realRoas > 0
+                              ? "text-rose-400"
+                              : "text-slate-500"
+                          )}
+                        >
+                          {realRoas > 0 ? `${realRoas.toFixed(2)}x` : "—"}
+                        </td>
                       </tr>
                     );
                   })}
@@ -401,6 +587,17 @@ export default function HourlyExecutiveView({
                     </td>
                     <td className="px-3 py-3 text-right">
                       {formatPct(grandTotal.purchases, grandTotal.msg)}
+                    </td>
+                    <td className="px-3 py-3 text-right text-indigo-300">
+                      {grandTotal.actualVisits > 0 ? grandTotal.actualVisits.toLocaleString("vi-VN") : "—"}
+                    </td>
+                    <td className="px-3 py-3 text-right text-emerald-400">
+                      {grandTotal.actualRevenue > 0 ? formatVnd(grandTotal.actualRevenue) : "—"}
+                    </td>
+                    <td className="px-3 py-3 text-right text-sky-300">
+                      {grandTotal.spend > 0 && grandTotal.actualRevenue > 0
+                        ? `${(grandTotal.actualRevenue / grandTotal.spend).toFixed(2)}x`
+                        : "—"}
                     </td>
                   </tr>
                 </tfoot>
@@ -490,12 +687,200 @@ export default function HourlyExecutiveView({
                         </tfoot>
                       </table>
                     </div>
+                    {(st.totalVisits > 0 || st.totalRevenue > 0) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-indigo-950/30 px-4 py-2 text-[11px]">
+                        <span className="text-indigo-200">
+                          Khách đến: <strong className="text-white">{st.totalVisits}</strong>
+                          {st.totalVisits > 0 && (
+                            <span className="text-slate-400">
+                              {" "}
+                              ({formatVnd(st.totalSpend / st.totalVisits)} đ/khách)
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-emerald-300 font-bold">
+                          Doanh thu thực: {formatVnd(st.totalRevenue)} đ
+                          {st.totalSpend > 0 && st.totalRevenue > 0 && (
+                            <span className="ml-1.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-emerald-200">
+                              ROAS {(st.totalRevenue / st.totalSpend).toFixed(2)}x
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
         </>
+      )}
+
+      {/* ── MODAL NHẬP ĐỐI SOÁT KHÁCH ĐẾN VIỆN & DOANH THU THỰC ── */}
+      {actualModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm print:hidden"
+          onClick={() => setActualModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[88vh] overflow-hidden rounded-2xl border border-slate-700 bg-[#0f172a] shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Banknote className="h-4 w-4 text-amber-400" />
+                  Đối soát Khách đến viện &amp; Doanh thu chốt thực (Mốc {selectedSlot})
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Nhập số khách đến &amp; doanh thu thực tế (VNĐ) theo từng dòng — dữ liệu được giữ nguyên ngay cả khi quét lại Facebook Ads.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActualModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto p-5 space-y-4">
+              <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
+                <table className="w-full min-w-[680px] text-left text-xs">
+                  <thead className="border-b border-slate-800 bg-slate-900 text-[11px] uppercase text-slate-300">
+                    <tr>
+                      <th className="px-3 py-2.5">Ngày</th>
+                      <th className="px-3 py-2.5">Nhân sự</th>
+                      <th className="px-3 py-2.5">Dịch vụ</th>
+                      <th className="px-3 py-2.5 text-right">Chi phí Ads</th>
+                      <th className="px-3 py-2.5 text-right">BĐTT</th>
+                      <th className="px-3 py-2.5 text-right w-28">Khách đến</th>
+                      <th className="px-3 py-2.5 text-right w-40">Doanh thu thực (đ)</th>
+                      <th className="px-3 py-2.5 text-right">ROAS thực</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {slotEntries.map((e) => {
+                      const d = draftActuals[e.id] || { visits: "0", revenue: "0" };
+                      const revNum = Number(d.revenue) || 0;
+                      const roas = e.spend > 0 && revNum > 0 ? revNum / e.spend : 0;
+                      return (
+                        <tr key={e.id} className="hover:bg-slate-900/60">
+                          <td className="px-3 py-2 text-slate-300 whitespace-nowrap">
+                            {formatDmy(e.reportDate)}
+                          </td>
+                          <td className="px-3 py-2 font-semibold text-white whitespace-nowrap">
+                            {e.staffLabel || e.owner?.name || "—"}
+                          </td>
+                          <td className="px-3 py-2 font-bold text-emerald-300 uppercase">
+                            {e.serviceName}
+                          </td>
+                          <td className="px-3 py-2 text-right font-semibold text-slate-200 whitespace-nowrap">
+                            {formatVnd(e.spend)}
+                          </td>
+                          <td className="px-3 py-2 text-right text-emerald-400 font-bold">
+                            {e.purchases}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              value={d.visits}
+                              onChange={(ev) =>
+                                setDraftActuals((prev) => ({
+                                  ...prev,
+                                  [e.id]: { ...d, visits: ev.target.value },
+                                }))
+                              }
+                              className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-right font-bold text-indigo-300 focus:border-indigo-500 focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              step={100000}
+                              value={d.revenue}
+                              onChange={(ev) =>
+                                setDraftActuals((prev) => ({
+                                  ...prev,
+                                  [e.id]: { ...d, revenue: ev.target.value },
+                                }))
+                              }
+                              className="w-36 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-right font-bold text-emerald-300 focus:border-emerald-500 focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right font-black text-sky-300 whitespace-nowrap">
+                            {roas > 0 ? `${roas.toFixed(2)}x` : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Hướng dẫn đồng bộ tự động 2 chiều từ Google Sheet Chốt Sale / CRM */}
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setShowWebhookHelp((v) => !v)}
+                  className="flex items-center gap-1.5 font-semibold text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  {showWebhookHelp
+                    ? "Ẩn hướng dẫn đồng bộ tự động 2 chiều từ Google Sheet / CRM"
+                    : "Xem API đồng bộ tự động 2 chiều từ Google Sheet Chốt Sale / CRM"}
+                </button>
+                {showWebhookHelp && (
+                  <div className="mt-2.5 space-y-2 text-[11px] text-slate-300">
+                    <p>
+                      Gửi <code className="text-emerald-300">POST /api/sheet-reports/actuals</code> kèm header{" "}
+                      <code className="text-amber-300">Authorization: Bearer &lt;CRON_SECRET&gt;</code>:
+                    </p>
+                    <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-[10px] text-slate-200">
+{`{
+  "rows": [
+    {
+      "reportDate": "${untilYmd}",
+      "staffLabel": "Quân",
+      "serviceName": "Mũi",
+      "actualVisits": 3,
+      "actualRevenue": 45000000
+    }
+  ]
+}`}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 border-t border-slate-800 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setActualModalOpen(false)}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={savingActuals}
+                onClick={handleSaveActuals}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-emerald-900/30 hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+              >
+                {savingActuals ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Lưu đối soát &amp; Tính ROAS thực
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -148,6 +148,10 @@
 - **Tự động dọn dẹp dữ liệu cũ trên NeonDB** ([lib/db-maintenance.ts](lib/db-maintenance.ts), [cron/health-scan/route.ts](app/api/cron/health-scan/route.ts)): Tự động xóa `CampaignSnapshot` (> 90 ngày), `SystemLog` & `SystemAlert` (> 60 ngày) để giữ DB luôn gọn và truy vấn nhanh.
 - **Soi Creative Mỏi bài cấp độ Bài quảng cáo (Ad-Level Fatigue Inspector)** ([lib/facebook-api.ts](lib/facebook-api.ts), [app/api/campaigns/[id]/ads/route.ts](app/api/campaigns/[id]/ads/route.ts), [health-monitor-panel.tsx](components/alerts/health-monitor-panel.tsx)): Bấm nút **Soi bài QC (7 ngày)** ngay trên bảng sức khỏe chiến dịch ở `/alerts` để xem thumbnail từng bài quảng cáo, Frequency, CTR, CPM, MSG, BĐTT và nhãn phân loại **Bài thắng — nên nhân bản** / **Mỏi bài — nên thay creative**.
 - **Hiển thị đếm ngược hạn Meta Token** ngay trên thẻ Kết nối Facebook ở `/settings`.
+- **Đối soát Khách đến viện & Doanh thu chốt thực (2-Way Sheet / CRM & ROAS thực)** ([prisma/schema.prisma](prisma/schema.prisma), [app/api/sheet-reports/actuals/route.ts](app/api/sheet-reports/actuals/route.ts), [hourly-executive-view.tsx](components/reports/hourly-executive-view.tsx)):
+  - Thêm `actualVisits`, `actualRevenue`, `actualUpdatedAt` vào `HourlyServiceReport` (giữ nguyên không bị ghi đè khi quét lại Facebook Ads).
+  - Bổ sung nút **Nhập Khách đến / Doanh thu** ngay trên Báo cáo Tổng hợp + 4 thẻ KPI (**Khách đến viện**, **Chi phí/Khách đến**, **Doanh thu chốt thực**, **ROAS thực**) + cột `Khách đến / Doanh thu thực / ROAS thực` trên Bảng 1, thẻ từng nhân sự và file Xuất Excel.
+  - Hỗ trợ API 2 chiều `POST /api/sheet-reports/actuals` (xác thực `Bearer CRON_SECRET` hoặc Editor) để Google Sheet Chốt Sale / CRM tự động đẩy ngược dữ liệu chốt đơn về App.
 
 ---
 

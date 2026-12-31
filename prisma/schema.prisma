@@ -387,6 +387,9 @@ model HourlyServiceReport {
   msg              Int       @default(0)
   spend            Float     @default(0)
   purchases        Int       @default(0)
+  actualVisits     Int       @default(0) // Số khách đến viện thực tế (đối soát Sale/CRM)
+  actualRevenue    Float     @default(0) // Doanh thu chốt thực tế (VNĐ) để tính ROAS thực
+  actualUpdatedAt  DateTime?
   matchedCampaigns Int       @default(0)
   sheetSynced      Boolean   @default(false)
   sheetSyncedAt    DateTime?

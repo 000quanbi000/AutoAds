@@ -1263,6 +1263,7 @@ export default function HourlyReportsTab() {
           }
           sinceYmd={filterSince}
           untilYmd={filterUntil}
+          onActualsSaved={loadEntries}
         />
       ) : (
       /* BẢNG BÁO CÁO KHUNG GIỜ CHÍNH NGAY TRÊN APP */
