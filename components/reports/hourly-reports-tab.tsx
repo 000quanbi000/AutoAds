@@ -752,18 +752,6 @@ export default function HourlyReportsTab() {
                 ))}
               </div>
             </div>
-
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                Ngày chốt số
-              </label>
-              <input
-                type="date"
-                value={dateYmd}
-                onChange={(e) => setDateYmd(e.target.value)}
-                className={cn(inputClass, "w-40 py-2 [color-scheme:dark]")}
-              />
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -1347,6 +1335,7 @@ export default function HourlyReportsTab() {
               onChange={(s, e) => {
                 setFilterSince(s);
                 setFilterUntil(e);
+                setDateYmd(e);
               }}
             />
 
