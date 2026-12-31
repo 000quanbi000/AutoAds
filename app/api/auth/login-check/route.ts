@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limit";
 import {
   OWNER_ADMIN_EMAIL,
   verifyOwnerPassword,
@@ -17,7 +17,7 @@ import {
 export async function POST(request: Request) {
   try {
     const ip = getClientIp(request);
-    const rl = checkRateLimit(`login:${ip}`, 15, 5 * 60 * 1000);
+    const rl = await checkRateLimitAsync(`login:${ip}`, 15, 5 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
         {

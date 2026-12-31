@@ -159,6 +159,9 @@
   - Thêm bảng `PancakePageConfig` (mã hóa `pageAccessToken` bằng `AES-256-GCM`), `CustomerAttribution` (lưu `SĐT ↔ ad_id ↔ campaignId ↔ staffLabel ↔ serviceName`), và thêm `actualVisits`/`actualRevenue` trực tiếp trên `Campaign`.
   - Đồng bộ SĐT + `ad_id` từ Pancake → truy ngược Meta API lấy Chiến dịch + tự gán Nhân sự (từ danh sách 4–5 số cuối ID bài QC) & Dịch vụ; cung cấp cả khung dán nhanh `SĐT, Doanh thu` trên `/settings` lẫn Webhook `POST /api/pancake/reconcile` sẵn sàng cắm Tổng đài tự động sau này.
 - **Quét trực tiếp khoảng nhiều ngày từ Meta API (khớp 100% Trình quản lý quảng cáo)** ([lib/sheet-report.ts](lib/sheet-report.ts), [live-range/route.ts](app/api/sheet-reports/live-range/route.ts), [hourly-reports-tab.tsx](components/reports/hourly-reports-tab.tsx)): Khi chọn khoảng nhiều ngày (VD `01/10 → 31/12` hoặc cả năm) và bấm **Xác nhận tạo báo cáo (Live Meta)**, hệ thống gọi thẳng Meta Graph Batch API 1 lượt cho toàn bộ khoảng ngày (kể cả những tháng trước khi cài App) thay vì cộng thiếu từ lịch sử DB.
+- **Nâng cấp Hạ tầng Production — Upstash Redis Distributed Rate Limiter & Sentry Error Tracking** ([lib/rate-limit.ts](lib/rate-limit.ts), [lib/sentry.ts](lib/sentry.ts), [instrumentation.ts](instrumentation.ts), [app/global-error.tsx](app/global-error.tsx), [app/api/telemetry/error/route.ts](app/api/telemetry/error/route.ts)):
+  - Nâng cấp `checkRateLimitAsync` dùng **Upstash Redis REST Pipeline** (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`) chia sẻ chuẩn giữa mọi serverless lambda Vercel (tự fallback in-memory khi chưa cấu hình), áp dụng cho toàn bộ 6 endpoint nhạy cảm.
+  - Gắn **Sentry Envelope API** (`SENTRY_DSN`) tự động bắt 100% lỗi Server qua Next.js 16 `instrumentation.ts` (`onRequestError`) và lỗi Client qua `app/global-error.tsx` (tự động che dấu secret bằng `redactSecrets()` trước khi gửi).
 
 ---
 

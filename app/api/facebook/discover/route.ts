@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireEditor } from "@/lib/api-auth";
 import { encryptToken } from "@/lib/crypto";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limit";
 import {
   verifyAndDiscoverFacebookAdAccounts,
   syncFacebookCampaignsDetailed,
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     if (errorResponse || !session) return errorResponse!;
 
     const ip = getClientIp(request);
-    const rl = checkRateLimit(`fb-discover:${session.user.id}:${ip}`, 15, 5 * 60 * 1000);
+    const rl = await checkRateLimitAsync(`fb-discover:${session.user.id}:${ip}`, 15, 5 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
         {

@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { encryptToken, decryptToken, safeEqual, redactSecrets } from "../lib/crypto.ts";
+import { parseSentryDsn } from "../lib/sentry.ts";
+import { checkRateLimit } from "../lib/rate-limit.ts";
 import {
   normalizeVnPhone,
   parseAssignedIdTokens,
@@ -67,5 +69,30 @@ describe("Phone & ID Ads Attribution (lib/attribution-utils.ts)", () => {
 
   it("normalizes Vietnamese diacritics and đ/Đ consistently", () => {
     assert.equal(normalizeVietnameseBasic("Đình Đức HN - Nâng Mũi"), "dinh duc hn - nang mui");
+  });
+});
+
+describe("Production Infrastructure (Sentry & Rate Limit)", () => {
+  it("parses valid Sentry DSN into Envelope endpoint", () => {
+    const parsed = parseSentryDsn("https://abc123key@o450123.ingest.us.sentry.io/987654");
+    assert.ok(parsed);
+    assert.equal(parsed.publicKey, "abc123key");
+    assert.equal(parsed.projectId, "987654");
+    assert.equal(
+      parsed.envelopeUrl,
+      "https://o450123.ingest.us.sentry.io/api/987654/envelope/"
+    );
+    assert.equal(parseSentryDsn("not-a-dsn"), null);
+  });
+
+  it("enforces sliding-window rate limits accurately", () => {
+    const key = `test-rl-${Date.now()}`;
+    const r1 = checkRateLimit(key, 2, 60_000);
+    const r2 = checkRateLimit(key, 2, 60_000);
+    const r3 = checkRateLimit(key, 2, 60_000);
+    assert.equal(r1.allowed, true);
+    assert.equal(r2.allowed, true);
+    assert.equal(r3.allowed, false);
+    assert.ok(r3.retryAfterSeconds >= 1);
   });
 });

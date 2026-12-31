@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireEditor, isAdminRole } from "@/lib/api-auth";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limit";
 import {
   cloneFacebookCampaignPaused,
   createFacebookDraftCampaign,
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     if (errorResponse || !session) return errorResponse!;
 
     const ip = getClientIp(request);
-    const rl = checkRateLimit(`launch:${session.user.id}:${ip}`, 20, 5 * 60 * 1000);
+    const rl = await checkRateLimitAsync(`launch:${session.user.id}:${ip}`, 20, 5 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: `Thao tác quá nhanh. Vui lòng thử lại sau ${rl.retryAfterSeconds} giây.` },

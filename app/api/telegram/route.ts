@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { requireEditor } from "@/lib/api-auth";
 import { encryptToken, decryptToken, redactSecrets } from "@/lib/crypto";
 import { sendRawTelegramMessage } from "@/lib/telegram";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limit";
 
 export async function GET() {
   try {
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     if (errorResponse || !session) return errorResponse!;
 
     const ip = getClientIp(request);
-    const rl = checkRateLimit(`telegram:${session.user.id}:${ip}`, 15, 5 * 60 * 1000);
+    const rl = await checkRateLimitAsync(`telegram:${session.user.id}:${ip}`, 15, 5 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: `Thao tác quá nhanh. Vui lòng thử lại sau ${rl.retryAfterSeconds} giây.` },
