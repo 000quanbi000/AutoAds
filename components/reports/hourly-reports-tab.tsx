@@ -722,7 +722,11 @@ export default function HourlyReportsTab() {
               </label>
               <select
                 value={runTargetId}
-                onChange={(e) => setRunTargetId(e.target.value)}
+                onChange={(e) => {
+                  setRunTargetId(e.target.value);
+                  setLiveRangeEntries(null);
+                  setLiveRangeLabel(null);
+                }}
                 className={cn(inputClass, "py-2")}
               >
                 <option value="ALL" className="bg-slate-900 text-emerald-300">
@@ -765,20 +769,6 @@ export default function HourlyReportsTab() {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => handleRunSnapshot(false)}
-              disabled={runningSaveApp || runningPushSheet}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-blue-900/30 transition hover:bg-blue-500 disabled:opacity-60"
-            >
-              {runningSaveApp ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Database className="h-4 w-4" />
-              )}
-              {runTargetId === "ALL" ? "Chốt TẤT CẢ vào App" : "Chốt & Lưu vào bảng App"}
-            </button>
-
-            <button
-              type="button"
               onClick={() => handleRunSnapshot(true)}
               disabled={runningSaveApp || runningPushSheet || !hasAnyWebhook}
               title={
@@ -786,7 +776,7 @@ export default function HourlyReportsTab() {
                   ? "Mở phần Cấu hình để dán link Google Apps Script trước"
                   : "Chốt số từ Facebook, lưu vào App và điền thẳng sang Google Sheet"
               }
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-emerald-900/30 transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-emerald-900/30 transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
             >
               {runningPushSheet ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1279,16 +1269,20 @@ export default function HourlyReportsTab() {
                     });
                   } else {
                     setLiveRangeEntries(Array.isArray(d.entries) ? d.entries : []);
+                    const errSuffix =
+                      d.syncErrors > 0
+                        ? ` · ⚠️ ${d.syncErrors} TKQC lỗi (${d.firstError || "rate limit"})`
+                        : " · khớp 100% Trình quản lý quảng cáo";
                     setLiveRangeLabel(
                       `Quét trực tiếp từ Meta API (${formatDmy(filterSince)} → ${formatDmy(
                         filterUntil
-                      )} · ${d.syncedAccounts}/${d.totalAccounts} TKQC · khớp 100% Trình quản lý quảng cáo)`
+                      )} · ${d.syncedAccounts}/${d.totalAccounts} TKQC${errSuffix})`
                     );
                     setNotice({
-                      type: "success",
+                      type: d.syncErrors > 0 ? "error" : "success",
                       text: `Đã quét trực tiếp khoảng ${formatDmy(filterSince)} → ${formatDmy(
                         filterUntil
-                      )} từ Meta API (${d.syncedAccounts}/${d.totalAccounts} TKQC, ${d.profileCount} hồ sơ nhân sự)!`,
+                      )} từ Meta API (${d.syncedAccounts}/${d.totalAccounts} TKQC, ${d.profileCount} hồ sơ nhân sự)${errSuffix}`,
                     });
                   }
                 } catch {
