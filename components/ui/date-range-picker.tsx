@@ -54,6 +54,8 @@ export default function DateRangePicker({
   const [selectingEnd, setSelectingEnd] = useState(false);
   const [hoverYmd, setHoverYmd] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const anchorRef = useRef<string | null>(null);
+  const dragMovedRef = useRef(false);
 
   const initialMonth = useMemo(() => {
     const p = parseYmd(until || since || getVnTodayYmd());
@@ -70,6 +72,8 @@ export default function DateRangePicker({
       setSelectingEnd(false);
       setHoverYmd(null);
       setDragging(false);
+      anchorRef.current = null;
+      dragMovedRef.current = false;
       const p = parseYmd(until || since || getVnTodayYmd());
       setViewYear(p.y);
       setViewMonth(p.m);
@@ -87,7 +91,11 @@ export default function DateRangePicker({
     function handleMouseUp() {
       if (dragging) {
         setDragging(false);
-        setSelectingEnd(false);
+        // Nếu người dùng thực sự giữ chuột kéo sang ngày khác -> chốt khoảng ngay;
+        // Nếu chỉ click 1 ngày rồi thả -> giữ selectingEnd = true để có thể click ngày thứ 2 (hoặc bấm Áp dụng cho đúng 1 ngày)
+        if (dragMovedRef.current) {
+          setSelectingEnd(false);
+        }
       }
     }
     document.addEventListener("mousedown", handleOutside);
@@ -154,21 +162,28 @@ export default function DateRangePicker({
     }
   }
 
-  function handleDayMouseDown(ymd: string) {
+  function handleDayMouseDown(e: React.MouseEvent, ymd: string) {
+    e.preventDefault(); // Chặn kéo chọn chữ mặc định của trình duyệt để kéo chuột chọn khoảng ngày siêu mượt
     if (!selectingEnd) {
       // Bắt đầu chọn khoảng mới (hoặc chọn 1 ngày duy nhất)
+      anchorRef.current = ymd;
+      dragMovedRef.current = false;
       setDraftStart(ymd);
       setDraftEnd(ymd);
       setSelectingEnd(true);
       setDragging(true);
     } else {
       // Click lần 2 để chốt ngày kết thúc
-      if (ymd < draftStart) {
-        setDraftEnd(draftStart);
+      const anchor = anchorRef.current || draftStart;
+      if (ymd < anchor) {
         setDraftStart(ymd);
+        setDraftEnd(anchor);
       } else {
+        setDraftStart(anchor);
         setDraftEnd(ymd);
       }
+      anchorRef.current = null;
+      dragMovedRef.current = false;
       setSelectingEnd(false);
       setDragging(false);
     }
@@ -176,11 +191,16 @@ export default function DateRangePicker({
 
   function handleDayMouseEnter(ymd: string) {
     setHoverYmd(ymd);
-    if (dragging) {
-      if (ymd < draftStart) {
-        setDraftEnd(draftStart);
+    if (dragging && anchorRef.current) {
+      const anchor = anchorRef.current;
+      if (ymd !== anchor) {
+        dragMovedRef.current = true;
+      }
+      if (ymd < anchor) {
         setDraftStart(ymd);
+        setDraftEnd(anchor);
       } else {
+        setDraftStart(anchor);
         setDraftEnd(ymd);
       }
     }
@@ -292,7 +312,7 @@ export default function DateRangePicker({
                   <button
                     key={cell.ymd}
                     type="button"
-                    onMouseDown={() => handleDayMouseDown(cell.ymd!)}
+                    onMouseDown={(e) => handleDayMouseDown(e, cell.ymd!)}
                     onMouseEnter={() => handleDayMouseEnter(cell.ymd!)}
                     className={cn(
                       "h-8 w-full text-xs font-medium transition",
