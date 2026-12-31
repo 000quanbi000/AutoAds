@@ -53,14 +53,15 @@ export default function DateRangePicker({
   const [draftEnd, setDraftEnd] = useState(until);
   const [selectingEnd, setSelectingEnd] = useState(false);
   const [hoverYmd, setHoverYmd] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
   const anchorRef = useRef<string | null>(null);
-  const dragMovedRef = useRef(false);
+
+  const todayYmd = getVnTodayYmd(0);
+  const todayParts = useMemo(() => parseYmd(todayYmd), [todayYmd]);
 
   const initialMonth = useMemo(() => {
-    const p = parseYmd(until || since || getVnTodayYmd());
+    const p = parseYmd(until || since || todayYmd);
     return { y: p.y, m: p.m };
-  }, [since, until]);
+  }, [since, until, todayYmd]);
 
   const [viewYear, setViewYear] = useState(initialMonth.y);
   const [viewMonth, setViewMonth] = useState(initialMonth.m);
@@ -71,14 +72,12 @@ export default function DateRangePicker({
       setDraftEnd(until);
       setSelectingEnd(false);
       setHoverYmd(null);
-      setDragging(false);
       anchorRef.current = null;
-      dragMovedRef.current = false;
-      const p = parseYmd(until || since || getVnTodayYmd());
+      const p = parseYmd(until || since || todayYmd);
       setViewYear(p.y);
       setViewMonth(p.m);
     }
-  }, [open, since, until]);
+  }, [open, since, until, todayYmd]);
 
   // Close when clicking outside
   useEffect(() => {
@@ -88,32 +87,27 @@ export default function DateRangePicker({
         setOpen(false);
       }
     }
-    function handleMouseUp() {
-      if (dragging) {
-        setDragging(false);
-        // Nếu người dùng thực sự giữ chuột kéo sang ngày khác -> chốt khoảng ngay;
-        // Nếu chỉ click 1 ngày rồi thả -> giữ selectingEnd = true để có thể click ngày thứ 2 (hoặc bấm Áp dụng cho đúng 1 ngày)
-        if (dragMovedRef.current) {
-          setSelectingEnd(false);
-        }
-      }
-    }
     document.addEventListener("mousedown", handleOutside);
-    window.addEventListener("mouseup", handleMouseUp);
     return () => {
       document.removeEventListener("mousedown", handleOutside);
-      window.removeEventListener("mouseup", handleMouseUp);
     };
-  }, [open, dragging]);
+  }, [open]);
 
-  const todayYmd = getVnTodayYmd(0);
+  const yearOptions = useMemo(() => {
+    const list: number[] = [];
+    for (let y = todayParts.y - 3; y <= todayParts.y + 1; y++) {
+      list.push(y);
+    }
+    return list;
+  }, [todayParts.y]);
 
   const presets = useMemo(() => {
-    const t = parseYmd(todayYmd);
+    const t = todayParts;
     const firstOfMonth = toYmd(t.y, t.m, 1);
     const prevMonthY = t.m === 1 ? t.y - 1 : t.y;
     const prevMonthM = t.m === 1 ? 12 : t.m - 1;
     const lastDayPrevMonth = new Date(Date.UTC(prevMonthY, prevMonthM, 0)).getUTCDate();
+    const quarterStartM = Math.floor((t.m - 1) / 3) * 3 + 1;
 
     return [
       { label: "Hôm nay", s: todayYmd, e: todayYmd },
@@ -127,8 +121,10 @@ export default function DateRangePicker({
         s: toYmd(prevMonthY, prevMonthM, 1),
         e: toYmd(prevMonthY, prevMonthM, lastDayPrevMonth),
       },
+      { label: "Quý này", s: toYmd(t.y, quarterStartM, 1), e: todayYmd },
+      { label: "Năm nay", s: toYmd(t.y, 1, 1), e: todayYmd },
     ];
-  }, [todayYmd]);
+  }, [todayParts, todayYmd]);
 
   // Build calendar cells for current viewMonth (Monday-first)
   const calendarDays = useMemo(() => {
@@ -162,18 +158,14 @@ export default function DateRangePicker({
     }
   }
 
-  function handleDayMouseDown(e: React.MouseEvent, ymd: string) {
-    e.preventDefault(); // Chặn kéo chọn chữ mặc định của trình duyệt để kéo chuột chọn khoảng ngày siêu mượt
+  // Click 2 bước xuyên tháng/năm: Click 1 chọn ngày đầu -> thoải mái đổi Tháng/Năm -> Click 2 chọn ngày cuối
+  function handleDayClick(ymd: string) {
     if (!selectingEnd) {
-      // Bắt đầu chọn khoảng mới (hoặc chọn 1 ngày duy nhất)
       anchorRef.current = ymd;
-      dragMovedRef.current = false;
       setDraftStart(ymd);
       setDraftEnd(ymd);
       setSelectingEnd(true);
-      setDragging(true);
     } else {
-      // Click lần 2 để chốt ngày kết thúc
       const anchor = anchorRef.current || draftStart;
       if (ymd < anchor) {
         setDraftStart(ymd);
@@ -183,36 +175,40 @@ export default function DateRangePicker({
         setDraftEnd(ymd);
       }
       anchorRef.current = null;
-      dragMovedRef.current = false;
       setSelectingEnd(false);
-      setDragging(false);
     }
   }
 
-  function handleDayMouseEnter(ymd: string) {
-    setHoverYmd(ymd);
-    if (dragging && anchorRef.current) {
-      const anchor = anchorRef.current;
-      if (ymd !== anchor) {
-        dragMovedRef.current = true;
-      }
-      if (ymd < anchor) {
-        setDraftStart(ymd);
-        setDraftEnd(anchor);
-      } else {
-        setDraftStart(anchor);
-        setDraftEnd(ymd);
-      }
-    }
+  function handleDirectStartChange(val: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+    setDraftStart(val);
+    if (val > draftEnd) setDraftEnd(val);
+    setSelectingEnd(false);
+    anchorRef.current = null;
+    const p = parseYmd(val);
+    setViewYear(p.y);
+    setViewMonth(p.m);
   }
 
-  // Tính khoảng hiển thị highlight (gồm cả preview khi di chuột lúc đang chọn ngày thứ 2)
+  function handleDirectEndChange(val: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+    setDraftEnd(val);
+    if (val < draftStart) setDraftStart(val);
+    setSelectingEnd(false);
+    anchorRef.current = null;
+    const p = parseYmd(val);
+    setViewYear(p.y);
+    setViewMonth(p.m);
+  }
+
+  // Khoảng hiển thị highlight (bao gồm preview khi di chuột chọn ngày thứ 2 xuyên tháng/năm)
   const [visualStart, visualEnd] = useMemo(() => {
-    if (selectingEnd && hoverYmd && !dragging) {
-      return hoverYmd < draftStart ? [hoverYmd, draftStart] : [draftStart, hoverYmd];
+    if (selectingEnd && hoverYmd) {
+      const anchor = anchorRef.current || draftStart;
+      return hoverYmd < anchor ? [hoverYmd, anchor] : [anchor, hoverYmd];
     }
     return draftStart <= draftEnd ? [draftStart, draftEnd] : [draftEnd, draftStart];
-  }, [draftStart, draftEnd, selectingEnd, hoverYmd, dragging]);
+  }, [draftStart, draftEnd, selectingEnd, hoverYmd]);
 
   function handleApply() {
     const [s, e] = draftStart <= draftEnd ? [draftStart, draftEnd] : [draftEnd, draftStart];
@@ -234,7 +230,7 @@ export default function DateRangePicker({
         type="button"
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition",
+          "inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer",
           open
             ? "border-blue-500 bg-slate-900 text-white ring-2 ring-blue-500/20"
             : "border-slate-700 bg-slate-950 text-slate-100 hover:border-slate-600 hover:bg-slate-900"
@@ -256,7 +252,7 @@ export default function DateRangePicker({
                   type="button"
                   onClick={() => handlePresetClick(p.s, p.e)}
                   className={cn(
-                    "rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition",
+                    "rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition cursor-pointer",
                     active
                       ? "bg-blue-600 text-white font-semibold"
                       : "text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -268,79 +264,142 @@ export default function DateRangePicker({
             })}
           </div>
 
-          {/* Lịch kéo / click chọn 1 ngày hoặc khoảng ngày */}
-          <div className="w-[280px] select-none p-3.5">
-            <div className="mb-3 flex items-center justify-between">
+          {/* Lịch click chọn 2 bước xuyên tháng/năm + 2 ô Từ ngày -> Đến ngày */}
+          <div className="w-[304px] select-none p-3.5 space-y-3">
+            {/* 2 ô chọn trực tiếp Từ ngày -> Đến ngày */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-slate-400 mb-0.5">
+                  Từ ngày
+                </label>
+                <input
+                  type="date"
+                  value={draftStart}
+                  onChange={(e) => handleDirectStartChange(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] font-semibold text-white [color-scheme:dark] focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-slate-400 mb-0.5">
+                  Đến ngày
+                </label>
+                <input
+                  type="date"
+                  value={draftEnd}
+                  onChange={(e) => handleDirectEndChange(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] font-semibold text-white [color-scheme:dark] focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Thanh chuyển Tháng / Năm nhanh */}
+            <div className="flex items-center justify-between gap-1">
               <button
                 type="button"
                 onClick={prevMonth}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                title="Tháng trước"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="text-xs font-bold text-white">
-                Tháng {viewMonth}, {viewYear}
-              </span>
+
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={viewMonth}
+                  onChange={(e) => setViewMonth(Number(e.target.value))}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-bold text-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                >
+                  {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+                    <option key={m} value={m} className="bg-slate-900">
+                      Tháng {m}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={viewYear}
+                  onChange={(e) => setViewYear(Number(e.target.value))}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-bold text-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                >
+                  {yearOptions.map((y) => (
+                    <option key={y} value={y} className="bg-slate-900">
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <button
                 type="button"
                 onClick={nextMonth}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                title="Tháng sau"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mb-1.5 grid grid-cols-7 text-center text-[10px] font-semibold uppercase text-slate-500">
-              {WEEKDAYS.map((w) => (
-                <div key={w} className="py-1">
-                  {w}
-                </div>
-              ))}
+            <div>
+              <div className="mb-1 grid grid-cols-7 text-center text-[10px] font-semibold uppercase text-slate-500">
+                {WEEKDAYS.map((w) => (
+                  <div key={w} className="py-1">
+                    {w}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-y-1 text-center text-xs">
+                {calendarDays.map((cell, idx) => {
+                  if (!cell.ymd || !cell.day) {
+                    return <div key={`b-${idx}`} />;
+                  }
+                  const isStart = cell.ymd === visualStart;
+                  const isEnd = cell.ymd === visualEnd;
+                  const isInRange = cell.ymd > visualStart && cell.ymd < visualEnd;
+                  const isToday = cell.ymd === todayYmd;
+
+                  return (
+                    <button
+                      key={cell.ymd}
+                      type="button"
+                      onClick={() => handleDayClick(cell.ymd!)}
+                      onMouseEnter={() => setHoverYmd(cell.ymd!)}
+                      onMouseLeave={() => setHoverYmd(null)}
+                      className={cn(
+                        "h-8 w-full text-xs font-medium transition cursor-pointer",
+                        isStart || isEnd
+                          ? "rounded-lg bg-blue-600 font-bold text-white shadow"
+                          : isInRange
+                          ? "bg-blue-500/25 text-blue-200"
+                          : "rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white",
+                        isToday && !isStart && !isEnd && "ring-1 ring-emerald-500/60 text-emerald-300"
+                      )}
+                    >
+                      {cell.day}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="grid grid-cols-7 gap-y-1 text-center text-xs">
-              {calendarDays.map((cell, idx) => {
-                if (!cell.ymd || !cell.day) {
-                  return <div key={`b-${idx}`} />;
-                }
-                const isStart = cell.ymd === visualStart;
-                const isEnd = cell.ymd === visualEnd;
-                const isInRange = cell.ymd > visualStart && cell.ymd < visualEnd;
-                const isToday = cell.ymd === todayYmd;
-
-                return (
-                  <button
-                    key={cell.ymd}
-                    type="button"
-                    onMouseDown={(e) => handleDayMouseDown(e, cell.ymd!)}
-                    onMouseEnter={() => handleDayMouseEnter(cell.ymd!)}
-                    className={cn(
-                      "h-8 w-full text-xs font-medium transition",
-                      isStart || isEnd
-                        ? "rounded-lg bg-blue-600 font-bold text-white shadow"
-                        : isInRange
-                        ? "bg-blue-500/25 text-blue-200"
-                        : "rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white",
-                      isToday && !isStart && !isEnd && "ring-1 ring-emerald-500/60 text-emerald-300"
-                    )}
-                  >
-                    {cell.day}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Footer xem trước & Áp dụng */}
-            <div className="mt-3 flex items-center justify-between border-t border-slate-800 pt-3">
-              <span className="text-[11px] text-slate-400">
-                {visualStart === visualEnd
-                  ? fmtDmy(visualStart)
-                  : `${fmtDmy(visualStart)} → ${fmtDmy(visualEnd)}`}
-              </span>
+            {/* Footer trạng thái + Áp dụng */}
+            <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-2.5">
+              <div className="text-[11px] leading-tight">
+                {selectingEnd ? (
+                  <span className="text-amber-300 font-medium">
+                    Chọn ngày kết thúc <span className="text-slate-400">(hoặc Áp dụng 1 ngày)</span>
+                  </span>
+                ) : (
+                  <span className="text-slate-300 font-semibold">
+                    {visualStart === visualEnd
+                      ? fmtDmy(visualStart)
+                      : `${fmtDmy(visualStart)} → ${fmtDmy(visualEnd)}`}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={handleApply}
-                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
+                className="shrink-0 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-blue-500 cursor-pointer"
               >
                 Áp dụng
               </button>
