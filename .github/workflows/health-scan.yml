@@ -21,7 +21,7 @@ jobs:
             echo "ERROR: Missing CRON_SECRET in GitHub Repository Secrets."
             exit 1
           fi
-          curl -fsS --max-time 65 \
+          curl -fsS --max-time 65 --retry 2 --retry-delay 5 --retry-all-errors \
             -H "Authorization: Bearer $CRON_SECRET" \
             "$APP_URL/api/cron/health-scan"
           echo ""

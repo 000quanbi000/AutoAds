@@ -176,15 +176,19 @@ model AdAccount {
   fbAccountStatus Int             @default(1) // Meta account_status: 1=ACTIVE, 2=DISABLED, 3=UNSETTLED, 9=IN_GRACE_PERIOD
   balance         Float           @default(0)     // Số dư tài khoản quảng cáo
   currency    String          @default("VND")  // Tiền tệ (VND, USD)
-  accessToken String?         @db.Text        // Token dài hạn quảng cáo (mã hóa AES-256-GCM)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  accessToken    String?         @db.Text        // Token dài hạn quảng cáo (mã hóa AES-256-GCM)
+  tokenExpiresAt DateTime?                       // Thời điểm hết hạn dự kiến của Meta Long-lived Token (~60 ngày)
+  lastSyncedAt   DateTime?                       // Thời điểm đồng bộ thành công gần nhất (chống bão auto-sync)
+  lastSyncError  String?         @db.Text        // Lỗi đồng bộ gần nhất (nếu có)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   owner     User?      @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   campaigns Campaign[]
 
   @@index([ownerId])
   @@index([fbAccountId])
+  @@index([tokenExpiresAt])
   @@map("ad_accounts")
 }
 
@@ -214,6 +218,8 @@ model Campaign {
   campaignRules CampaignRule[]
   snapshots     CampaignSnapshot[]
 
+  @@index([adAccountId])
+  @@index([adAccountId, status])
   @@map("campaigns")
 }
 
@@ -301,6 +307,8 @@ model SystemAlert {
   owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
 
   @@index([ownerId])
+  @@index([ownerId, createdAt])
+  @@index([campaignId, createdAt])
   @@map("system_alerts")
 }
 
@@ -318,6 +326,7 @@ model SystemLog {
   owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
 
   @@index([ownerId])
+  @@index([ownerId, createdAt])
   @@map("system_logs")
 }
 

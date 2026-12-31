@@ -57,8 +57,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Đổi sang Long-lived Token (~60 ngày)
-    const { accessToken: longLivedToken } = await exchangeForLongLivedToken(tokenData.access_token);
+    // Đổi sang Long-lived Token (~60 ngày) và tính ngày hết hạn để cảnh báo sớm qua Telegram
+    const { accessToken: longLivedToken, expiresIn } = await exchangeForLongLivedToken(
+      tokenData.access_token
+    );
+    const effectiveExpiresInSec =
+      typeof expiresIn === "number" && expiresIn > 0
+        ? expiresIn
+        : typeof tokenData.expires_in === "number" && tokenData.expires_in > 0
+        ? tokenData.expires_in
+        : 60 * 24 * 60 * 60; // mặc định ~60 ngày cho Meta Long-lived Token
+    const tokenExpiresAt = new Date(Date.now() + effectiveExpiresInSec * 1000);
 
     // Quét toàn bộ danh sách Ad Accounts (hỗ trợ phân trang > 50/100 TK)
     const discovered = await verifyAndDiscoverFacebookAdAccounts(longLivedToken);
@@ -101,6 +110,8 @@ export async function GET(request: NextRequest) {
                 balance: acc.balance,
                 currency: acc.currency,
                 accessToken: encrypted,
+                tokenExpiresAt,
+                lastSyncError: null,
               },
             });
           }
@@ -113,6 +124,8 @@ export async function GET(request: NextRequest) {
               balance: acc.balance,
               currency: acc.currency,
               accessToken: encrypted,
+              tokenExpiresAt,
+              lastSyncError: null,
             },
           });
         })

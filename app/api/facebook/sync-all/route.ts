@@ -51,6 +51,7 @@ export async function POST(request: Request) {
     const datePreset = (body.datePreset || "today") as FbDatePreset;
     const since = body.since ? String(body.since) : undefined;
     const until = body.until ? String(body.until) : undefined;
+    const isBackground = Boolean(body.background);
     const adAccountId = body.adAccountId ? String(body.adAccountId) : undefined;
     const rawIds = Array.isArray(body.adAccountIds)
       ? body.adAccountIds
@@ -80,13 +81,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Gom tới 20 TKQC vào 1 Meta Graph Batch HTTP POST duy nhất (nhanh gấp 4-5 lần)
+    // Gom tới 20 TKQC vào 1 Meta Graph Batch HTTP POST duy nhất (nếu là auto-sync ngầm thì bỏ qua TK vừa sync < 3 phút)
     const { syncedAccounts, totalCampaigns, errors } = await syncFacebookCampaignsBatch(
       accounts.map((a) => a.id),
       {
         datePreset,
         since,
         until,
+        ...(isBackground ? { skipIfSyncedWithinMs: 3 * 60 * 1000 } : {}),
       }
     );
 

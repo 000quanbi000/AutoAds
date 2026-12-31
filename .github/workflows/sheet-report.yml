@@ -41,7 +41,7 @@ jobs:
           fi
 
           echo "Triggering AutoAds Google Sheet Report for slot=$SLOT..."
-          curl -fsS --max-time 65 \
+          curl -fsS --max-time 65 --retry 2 --retry-delay 5 --retry-all-errors \
             -H "Authorization: Bearer $CRON_SECRET" \
             "$APP_URL/api/cron/sheet-report?slot=$SLOT"
           echo ""

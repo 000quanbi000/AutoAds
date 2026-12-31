@@ -239,6 +239,7 @@ export interface FbSyncOptions {
   since?: string; // YYYY-MM-DD
   until?: string; // YYYY-MM-DD
   includeActiveZeroSpend?: boolean;
+  skipIfSyncedWithinMs?: number; // Bỏ qua TKQC vừa đồng bộ trong khoảng thời gian này (chống bão auto-sync)
 }
 
 const META_RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80004]);
@@ -907,6 +908,12 @@ async function persistAccountCampaignsToDb(accountId: string, items: ParsedSynce
       })
     );
   }
+  await db.adAccount
+    .update({
+      where: { id: accountId },
+      data: { lastSyncedAt: new Date(), lastSyncError: null },
+    })
+    .catch(() => {});
 }
 
 /**
@@ -950,6 +957,7 @@ export async function syncFacebookCampaignsBatch(
       name: true,
       fbAccountId: true,
       accessToken: true,
+      lastSyncedAt: true,
     },
   });
 
@@ -957,11 +965,25 @@ export async function syncFacebookCampaignsBatch(
     return { syncedAccounts: 0, totalCampaigns: 0, errors: [] };
   }
 
+  // Nếu là auto-sync ngầm (skipIfSyncedWithinMs > 0), bỏ qua các TKQC vừa được đồng bộ gần đây để chống bão Meta API
+  const nowMs = Date.now();
+  const skipWindowMs = opts.skipIfSyncedWithinMs || 0;
+  const accountsToSync =
+    skipWindowMs > 0
+      ? accounts.filter(
+          (acc) => !acc.lastSyncedAt || nowMs - acc.lastSyncedAt.getTime() >= skipWindowMs
+        )
+      : accounts;
+
+  if (accountsToSync.length === 0) {
+    return { syncedAccounts: 0, totalCampaigns: 0, errors: [] };
+  }
+
   // Nhóm các TKQC dùng chung Access Token để gom vào cùng 1 Meta Batch HTTP POST
-  const tokenGroups = new Map<string, typeof accounts>();
+  const tokenGroups = new Map<string, typeof accountsToSync>();
   const errors: string[] = [];
 
-  for (const acc of accounts) {
+  for (const acc of accountsToSync) {
     if (!acc.accessToken || !acc.fbAccountId) continue;
     const plain = decryptToken(acc.accessToken);
     if (!plain) {
@@ -1038,9 +1060,18 @@ export async function syncFacebookCampaignsBatch(
               }
             });
           } else {
-            errors.push(
-              `${acc.name}: ${sub?.data?.error?.message || `Meta API HTTP ${sub?.code ?? 500}`}`
+            const errMsg = redactSecrets(
+              sub?.data?.error?.message || `Meta API HTTP ${sub?.code ?? 500}`
             );
+            errors.push(`${acc.name}: ${errMsg}`);
+            dbJobs.push(async () => {
+              await db.adAccount
+                .update({
+                  where: { id: acc.id },
+                  data: { lastSyncError: errMsg.slice(0, 500) },
+                })
+                .catch(() => {});
+            });
           }
           continue;
         }

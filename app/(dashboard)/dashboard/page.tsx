@@ -38,6 +38,7 @@ export default async function DashboardPage() {
               name: true,
               status: true,
               balance: true,
+              currency: true,
             },
           },
           campaignRules: {

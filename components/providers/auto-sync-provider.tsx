@@ -13,8 +13,8 @@ const AUTO_SYNC_ROUTES = [
   "/alerts",
 ];
 
-// Cooldown 3 phút giữa các lần tự động đồng bộ để chống Meta Rate Limit khi chuyển tab liên tục
-const AUTO_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
+// Cooldown 10 phút dùng chung toàn bộ các tab trình duyệt (localStorage) + khóa 3 phút phía server để chống bão Meta API
+const AUTO_SYNC_COOLDOWN_MS = 10 * 60 * 1000;
 const STORAGE_KEY = "autoads_last_auto_sync_ts";
 
 export function AutoSyncProvider({ userRole }: { userRole: string }) {
@@ -62,6 +62,7 @@ export function AutoSyncProvider({ userRole }: { userRole: string }) {
           body: JSON.stringify({
             adAccountIds: batch.map((a) => a.id),
             datePreset: "today",
+            background: true,
           }),
         }).catch(() => {});
 
@@ -70,7 +71,7 @@ export function AutoSyncProvider({ userRole }: { userRole: string }) {
       }
 
       try {
-        sessionStorage.setItem(STORAGE_KEY, String(Date.now()));
+        localStorage.setItem(STORAGE_KEY, String(Date.now()));
       } catch {
         // ignore storage errors
       }
@@ -97,7 +98,7 @@ export function AutoSyncProvider({ userRole }: { userRole: string }) {
 
     let lastTs = 0;
     try {
-      lastTs = Number(sessionStorage.getItem(STORAGE_KEY) || "0") || 0;
+      lastTs = Number(localStorage.getItem(STORAGE_KEY) || "0") || 0;
     } catch {
       lastTs = 0;
     }

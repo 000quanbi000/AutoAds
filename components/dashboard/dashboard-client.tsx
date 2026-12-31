@@ -42,6 +42,7 @@ interface AdAccount {
   name: string;
   status: string;
   balance: number;
+  currency?: string;
   fbAccountId?: string | null;
   hasToken?: boolean;
 }
@@ -209,39 +210,57 @@ export default function DashboardClient({
     }
   }
 
-  // Actions
+  // Actions — Đồng bộ live bằng Meta Graph Batch API (20 TK/request, không gọi simulator/tick tuần tự gây timeout)
   async function handleRefresh() {
     if (ticking) return;
     setTicking(true);
     try {
-      const res = await fetch("/api/simulator/tick", { method: "POST" });
-      if (res.ok) {
-        const [freshCampRes, freshAlertsRes, freshLogsRes, freshSnapRes] = await Promise.all([
-          fetch("/api/campaigns"),
-          fetch("/api/alerts?limit=10"),
-          fetch("/api/logs?limit=10"),
-          fetch(`/api/analytics/snapshots?range=${chartRange}`),
-        ]);
+      const listRes = await fetch("/api/facebook/sync-all");
+      if (listRes.ok) {
+        const listData = await listRes.json().catch(() => ({}));
+        const accounts: Array<{ id: string }> = Array.isArray(listData.accounts)
+          ? listData.accounts
+          : [];
 
-        if (freshCampRes.ok) {
-          setCampaigns(await freshCampRes.json());
+        const BATCH_SIZE = 20;
+        for (let i = 0; i < accounts.length; i += BATCH_SIZE) {
+          const batch = accounts.slice(i, i + BATCH_SIZE);
+          await fetch("/api/facebook/sync-all", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              adAccountIds: batch.map((a) => a.id),
+              datePreset: "today",
+            }),
+          }).catch(() => {});
         }
-        if (freshAlertsRes.ok) {
-          setAlerts(await freshAlertsRes.json());
-        }
-        if (freshLogsRes.ok) {
-          setLogs(await freshLogsRes.json());
-        }
-        if (freshSnapRes.ok) {
-          const snapData = await freshSnapRes.json();
-          setChartPoints(snapData.points || []);
-          if (snapData.deltas) setDeltas(snapData.deltas);
-        }
-
-        startTransition(() => {
-          router.refresh();
-        });
       }
+
+      const [freshCampRes, freshAlertsRes, freshLogsRes, freshSnapRes] = await Promise.all([
+        fetch("/api/campaigns"),
+        fetch("/api/alerts?limit=10"),
+        fetch("/api/logs?limit=10"),
+        fetch(`/api/analytics/snapshots?range=${chartRange}`),
+      ]);
+
+      if (freshCampRes.ok) {
+        setCampaigns(await freshCampRes.json());
+      }
+      if (freshAlertsRes.ok) {
+        setAlerts(await freshAlertsRes.json());
+      }
+      if (freshLogsRes.ok) {
+        setLogs(await freshLogsRes.json());
+      }
+      if (freshSnapRes.ok) {
+        const snapData = await freshSnapRes.json();
+        setChartPoints(snapData.points || []);
+        if (snapData.deltas) setDeltas(snapData.deltas);
+      }
+
+      startTransition(() => {
+        router.refresh();
+      });
     } catch (err) {
       console.error(err);
     } finally {
@@ -286,9 +305,20 @@ export default function DashboardClient({
     }
   }
 
-  // Aggregate stats
-  const totalSpend = campaigns.reduce((sum, c) => sum + (c.status === "ACTIVE" ? c.spend : 0), 0);
-  const totalRevenue = campaigns.reduce((sum, c) => sum + (c.status === "ACTIVE" ? c.revenue : 0), 0);
+  // Chuẩn hóa tiền tệ USD -> VND thống nhất (tránh cộng nhầm USD với VND trên Dashboard)
+  const USD_TO_VND_RATE = 25500;
+  const toVnd = (amount: number, currency?: string) =>
+    (currency || "VND").toUpperCase() === "USD" ? Math.round(amount * USD_TO_VND_RATE) : amount;
+
+  // Aggregate stats (quy đổi toàn bộ về VNĐ)
+  const totalSpend = campaigns.reduce(
+    (sum, c) => sum + (c.status === "ACTIVE" ? toVnd(c.spend, c.adAccount?.currency) : 0),
+    0
+  );
+  const totalRevenue = campaigns.reduce(
+    (sum, c) => sum + (c.status === "ACTIVE" ? toVnd(c.revenue, c.adAccount?.currency) : 0),
+    0
+  );
   const totalConversions = campaigns.reduce((sum, c) => sum + (c.status === "ACTIVE" ? c.conversions : 0), 0);
 
   const avgRoas = totalSpend > 0 ? parseFloat((totalRevenue / totalSpend).toFixed(2)) : 0;
@@ -299,12 +329,12 @@ export default function DashboardClient({
   const activePercent = totalCampaignsCount > 0 ? Math.round((activeCampaignsCount / totalCampaignsCount) * 100) : 0;
 
   // Chart Data preparation
-  // Donut chart: budget allocation
+  // Donut chart: budget allocation (quy đổi về VNĐ)
   const budgetData = campaigns.map((c) => ({
     name: c.name.replace("CBO - ", ""),
-    value: c.budget,
+    value: toVnd(c.budget, c.adAccount?.currency),
   }));
-  const totalBudget = campaigns.reduce((sum, c) => sum + c.budget, 0);
+  const totalBudget = campaigns.reduce((sum, c) => sum + toVnd(c.budget, c.adAccount?.currency), 0);
 
   // Line chart: ưu tiên dữ liệu snapshot thật từ PostgreSQL, fallback tỉ lệ nếu DB chưa có bản ghi lịch sử nào
   const fallbackChartData: ChartDataPoint[] = [
@@ -525,11 +555,13 @@ export default function DashboardClient({
                         </span>
                       </td>
                       <td className="px-3 py-3.5 text-right text-slate-300 tabular-nums">
-                        {c.budget.toLocaleString()} đ
+                        {Math.round(toVnd(c.budget, c.adAccount?.currency)).toLocaleString()} đ
                         <span className="block text-[9px] text-slate-500 font-normal">Ngày</span>
                       </td>
                       <td className="px-3 py-3.5 text-right text-slate-300">
-                        <span className="tabular-nums font-bold">{c.spend.toLocaleString()} đ</span>
+                        <span className="tabular-nums font-bold">
+                          {Math.round(toVnd(c.spend, c.adAccount?.currency)).toLocaleString()} đ
+                        </span>
                         <div className="flex items-center justify-end gap-1.5 mt-1">
                           <div className="w-12 h-1.5 bg-slate-800 rounded-full overflow-hidden shrink-0">
                             <div
@@ -544,7 +576,7 @@ export default function DashboardClient({
                         </div>
                       </td>
                       <td className="px-3 py-3.5 text-right text-slate-300 tabular-nums">
-                        {c.cpa > 0 ? `${c.cpa.toLocaleString()} đ` : "-"}
+                        {c.cpa > 0 ? `${Math.round(toVnd(c.cpa, c.adAccount?.currency)).toLocaleString()} đ` : "-"}
                       </td>
                       <td className="px-3 py-3.5 text-right tabular-nums">
                         {c.roas > 0 ? (

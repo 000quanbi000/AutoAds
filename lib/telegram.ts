@@ -434,3 +434,53 @@ export async function sendHealthAlertToTelegram(params: {
   }
   return { sent, failed };
 }
+
+/**
+ * Cảnh báo Telegram khi Facebook Access Token của các TKQC sắp hết hạn (<= 7 ngày) hoặc đã hết hạn.
+ */
+export async function sendTokenExpiryAlertToTelegram(params: {
+  expiringAccounts: Array<{
+    name: string;
+    fbAccountId: string;
+    daysLeft: number;
+    expiresAtText: string;
+  }>;
+  ownerId?: string;
+}): Promise<{ sent: number; failed: number }> {
+  if (params.expiringAccounts.length === 0) return { sent: 0, failed: 0 };
+  const targets = await getActiveTelegramTargets("health", params.ownerId);
+  if (targets.length === 0) return { sent: 0, failed: 0 };
+
+  const lines: string[] = [
+    `🔑 <b>[AutoAds] CẢNH BÁO META TOKEN SẮP HẾT HẠN</b>`,
+    `Có <b>${params.expiringAccounts.length} TKQC</b> có Access Token sắp/đã hết hạn (chu kỳ 60 ngày của Meta):`,
+    "",
+  ];
+
+  for (const acc of params.expiringAccounts.slice(0, 10)) {
+    const badge =
+      acc.daysLeft <= 0
+        ? "🔴 ĐÃ HẾT HẠN"
+        : acc.daysLeft <= 3
+        ? `🟠 Còn ${acc.daysLeft} ngày`
+        : `🟡 Còn ${acc.daysLeft} ngày`;
+    lines.push(
+      `• <b>${escapeHtml(acc.name)}</b> (${escapeHtml(acc.fbAccountId)}) — ${badge} (${escapeHtml(acc.expiresAtText)})`
+    );
+  }
+  if (params.expiringAccounts.length > 10) {
+    lines.push(`...và ${params.expiringAccounts.length - 10} TKQC khác.`);
+  }
+  lines.push("");
+  lines.push(`👉 Vào <b>Cài đặt (/settings)</b> bấm <b>Kết nối lại Facebook (OAuth 1-Click)</b> để gia hạn thêm 60 ngày.`);
+
+  const text = lines.join("\n");
+  let sent = 0;
+  let failed = 0;
+  for (const t of targets) {
+    const res = await sendRawTelegramMessage(t.botToken, t.chatId, text);
+    if (res.ok) sent++;
+    else failed++;
+  }
+  return { sent, failed };
+}

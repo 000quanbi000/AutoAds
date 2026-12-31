@@ -135,6 +135,14 @@
 - **Tắt gửi cảnh báo qua Gmail, chuyển 100% sang Telegram Bot** ([lib/notifications.ts](lib/notifications.ts), [lib/cpa-monitor.ts](lib/cpa-monitor.ts), [settings-client.tsx](components/settings/settings-client.tsx)): Thêm cờ `EMAIL_ALERTS_DISABLED` (mặc định tắt, mở lại bằng `ENABLE_EMAIL_ALERTS="true"`), bỏ bước gửi Gmail SMTP/Resend khi cảnh báo CPA/DANGER và dồn toàn bộ cảnh báo (đã khử trùng lặp chiến dịch) về Telegram Bot.
 - **Khớp 100% chỉ số MSG & BĐTT với Trình quản lý quảng cáo Facebook (2026-12-08)** ([lib/facebook-api.ts](lib/facebook-api.ts)): Thêm `use_unified_attribution_setting=true` vào toàn bộ 4 truy vấn `/insights` (để lấy đủ lượt chuyển đổi/tin nhắn có chú thích `[2]` theo cửa sổ phân bổ hợp nhất giống Ads Manager) và gỡ bộ lọc `spend > 0` để không bỏ sót các camp 0đ trong ngày vẫn phát sinh MSG/BĐTT phân bổ 7 ngày.
 
+### 12. SaaS Phase 1 — Ổn định Production, Token Expiry Guard & Đa tiền tệ (2026-12-31)
+- **Database Indexes & Vòng đời Meta Token 60 ngày** ([prisma/schema.prisma](prisma/schema.prisma), [oauth/callback/route.ts](app/api/facebook/oauth/callback/route.ts), [lib/telegram.ts](lib/telegram.ts), [cron/health-scan/route.ts](app/api/cron/health-scan/route.ts)):
+  - Thêm `@@index([adAccountId])`, `@@index([adAccountId, status])` cho `Campaign`, composite index `(ownerId, createdAt)` cho `SystemAlert`/`SystemLog`, và các cột `tokenExpiresAt`, `lastSyncedAt`, `lastSyncError` cho `AdAccount`.
+  - Lưu `tokenExpiresAt` (~60 ngày) khi kết nối OAuth và tự động bắn cảnh báo Telegram khi Token còn `≤ 7 ngày` trong lịch quét 09:00 & 15:00.
+- **Chống bão Auto-Sync đa tab & đa nhân sự** ([auto-sync-provider.tsx](components/providers/auto-sync-provider.tsx), [sync-all/route.ts](app/api/facebook/sync-all/route.ts), [lib/facebook-api.ts](lib/facebook-api.ts)): Chuyển cooldown client sang `localStorage` (10 phút, dùng chung mọi tab) + khóa server-side `skipIfSyncedWithinMs` (3 phút theo `lastSyncedAt`).
+- **Sửa Dashboard Refresh & Đa tiền tệ USD → VND** ([dashboard-client.tsx](components/dashboard/dashboard-client.tsx), [dashboard/page.tsx](app/(dashboard)/dashboard/page.tsx)): Chuyển nút Làm mới dữ liệu từ `/api/simulator/tick` sang Meta Batch API (`/api/facebook/sync-all`, 20 TK/lô) và quy đổi thống nhất `USD → VND` (`25.500đ/USD`).
+- **Gia cố độ tin cậy GitHub Actions Cron** (`.github/workflows/health-scan.yml`, `sheet-report.yml`, `cpa-monitor.yml`): Thêm `--retry 2 --retry-delay 5 --retry-all-errors` tránh lỗi mạng thoáng qua.
+
 ---
 
 ## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)
