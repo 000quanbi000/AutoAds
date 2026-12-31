@@ -77,7 +77,9 @@ function aggregateEntriesForImage(
     stSvcMap.set(svcName, curStSvc);
   }
 
-  const totalByService = Array.from(svcMap.values()).sort((a, b) => b.spend - a.spend);
+  const totalByService = Array.from(svcMap.values())
+    .filter((r) => r.spend > 0 || r.msg > 0 || r.purchases > 0)
+    .sort((a, b) => b.spend - a.spend);
   const grandTotal = totalByService.reduce(
     (acc, r) => ({
       msg: acc.msg + r.msg,
@@ -89,7 +91,9 @@ function aggregateEntriesForImage(
 
   const staffBlocks: ReportImageStaffBlock[] = Array.from(staffMap.entries())
     .map(([staffName, sMap]) => {
-      const rows = Array.from(sMap.values()).sort((a, b) => b.spend - a.spend);
+      const rows = Array.from(sMap.values())
+        .filter((r) => r.spend > 0 || r.msg > 0 || r.purchases > 0)
+        .sort((a, b) => b.spend - a.spend);
       return {
         staffName,
         rows,
@@ -98,6 +102,7 @@ function aggregateEntriesForImage(
         totalPurchases: rows.reduce((s, r) => s + r.purchases, 0),
       };
     })
+    .filter((st) => st.rows.length > 0)
     .sort((a, b) => b.totalSpend - a.totalSpend);
 
   return { totalByService, grandTotal, staffBlocks };
@@ -115,32 +120,81 @@ export async function POST(request: Request) {
     const branch = String(body.branch || "all");
 
     const isAdmin = isAdminRole(session.user.role);
-    const where: Record<string, unknown> = {
-      timeSlot,
-      ...(isAdmin ? {} : { ownerId: session.user.id }),
+
+    type ImageSourceEntry = {
+      reportDate: string;
+      timeSlot: string;
+      branch: string;
+      serviceName: string;
+      staffLabel: string;
+      msg: number;
+      spend: number;
+      purchases: number;
+      owner?: { name: string | null } | null;
     };
 
-    if (branch !== "all") {
-      where.branch = branch;
-    }
+    let entries: ImageSourceEntry[] = [];
 
-    if (sinceYmd || untilYmd) {
-      const dateFilter: Record<string, string> = {};
-      if (/^\d{4}-\d{2}-\d{2}$/.test(sinceYmd)) dateFilter.gte = sinceYmd;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(untilYmd)) dateFilter.lte = untilYmd;
-      if (Object.keys(dateFilter).length > 0) where.reportDate = dateFilter;
-    }
+    // Ưu tiên dùng đúng dữ liệu đang hiển thị trên màn hình (kể cả báo cáo Live Meta nhiều ngày!)
+    if (Array.isArray(body.entries) && body.entries.length > 0) {
+      entries = body.entries.slice(0, 2000).map((e: Record<string, unknown>) => ({
+        reportDate: String(e?.reportDate || untilYmd || ""),
+        timeSlot: String(e?.timeSlot || timeSlot),
+        branch: String(e?.branch || "ALL"),
+        serviceName: String(e?.serviceName || "Khác"),
+        staffLabel: String(e?.staffLabel || "Chưa gắn tên"),
+        msg: Number(e?.msg) || 0,
+        spend: Number(e?.spend) || 0,
+        purchases: Number(e?.purchases) || 0,
+      }));
+    } else {
+      const where: Record<string, unknown> = {
+        ...(isAdmin ? {} : { ownerId: session.user.id }),
+      };
 
-    const entries = await db.hourlyServiceReport.findMany({
-      where,
-      include: { owner: { select: { name: true } } },
-    });
+      if (branch !== "all") {
+        where.branch = branch;
+      }
+
+      if (sinceYmd || untilYmd) {
+        const dateFilter: Record<string, string> = {};
+        if (/^\d{4}-\d{2}-\d{2}$/.test(sinceYmd)) dateFilter.gte = sinceYmd;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(untilYmd)) dateFilter.lte = untilYmd;
+        if (Object.keys(dateFilter).length > 0) where.reportDate = dateFilter;
+      }
+
+      const rawDbEntries = await db.hourlyServiceReport.findMany({
+        where,
+        include: { owner: { select: { name: true } } },
+      });
+
+      // Tự động khử trùng lặp 17h & 24h theo từng (ngày, nhân sự, dịch vụ) — ưu tiên 24h giống giao diện Web
+      const dedup = new Map<string, ImageSourceEntry>();
+      for (const e of rawDbEntries) {
+        const key = `${e.reportDate}||${(e.staffLabel || "").trim().toLowerCase()}||${(e.serviceName || "").trim().toLowerCase()}`;
+        const existing = dedup.get(key);
+        if (!existing || (existing.timeSlot !== "24h" && e.timeSlot === "24h")) {
+          dedup.set(key, {
+            reportDate: e.reportDate,
+            timeSlot: e.timeSlot,
+            branch: e.branch || "ALL",
+            serviceName: e.serviceName,
+            staffLabel: e.staffLabel,
+            msg: e.msg,
+            spend: e.spend,
+            purchases: e.purchases,
+            owner: e.owner,
+          });
+        }
+      }
+      entries = Array.from(dedup.values());
+    }
 
     if (entries.length === 0) {
       return NextResponse.json(
         {
           ok: false,
-          error: `Chưa có dữ liệu chốt mốc ${timeSlot} trong khoảng ngày đã chọn để tạo ảnh gửi Telegram.`,
+          error: `Chưa có dữ liệu trong khoảng ngày đã chọn để tạo ảnh gửi Telegram.`,
         },
         { status: 400 }
       );

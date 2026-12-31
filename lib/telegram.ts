@@ -294,7 +294,10 @@ function buildBranchReportData(
         spend: i.spend || 0,
         purchases: i.purchases || 0,
       }))
+      .filter((i) => i.spend > 0 || i.msg > 0 || i.purchases > 0)
       .sort((a, b) => b.spend - a.spend);
+
+    if (rows.length === 0) continue;
 
     for (const row of rows) {
       const cur = svcMap.get(row.serviceName) || {

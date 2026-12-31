@@ -257,6 +257,16 @@ export default function HourlyExecutiveView({
           sinceYmd,
           untilYmd,
           branch: branchCode,
+          entries: slotEntries.map((e) => ({
+            reportDate: e.reportDate,
+            timeSlot: e.timeSlot,
+            branch: e.branch || "ALL",
+            serviceName: e.serviceName,
+            staffLabel: e.staffLabel || e.owner?.name || "Chưa gắn tên",
+            msg: e.msg || 0,
+            spend: e.spend || 0,
+            purchases: e.purchases || 0,
+          })),
         }),
       });
       const data = await res.json().catch(() => ({}));
