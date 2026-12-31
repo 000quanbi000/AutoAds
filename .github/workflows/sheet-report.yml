@@ -1,9 +1,9 @@
-name: AutoAds Google Sheet Report (17h & 00:05 VN)
+name: AutoAds Google Sheet Report (16:50 & 00:05 VN)
 
 on:
   schedule:
-    # 10:00 UTC = 17:00 giờ Việt Nam (mốc 17h - lấy dữ liệu hôm nay)
-    - cron: "0 10 * * *"
+    # 09:50 UTC = 16:50 giờ Việt Nam (mốc 17h - chạy sớm 10p để tránh tắc hàng đợi giờ tròn của GitHub Actions)
+    - cron: "50 9 * * *"
     # 17:05 UTC = 00:05 giờ Việt Nam ngày hôm sau (mốc 24h - chốt trọn vẹn dữ liệu hôm qua)
     - cron: "5 17 * * *"
   workflow_dispatch:

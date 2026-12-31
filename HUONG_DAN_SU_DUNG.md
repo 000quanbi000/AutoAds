@@ -186,7 +186,7 @@ Bấm **Lưu cấu hình** là áp dụng ngay lập tức trên toàn hệ th�
 Hệ thống chạy tự động trên GitHub Actions (đã cài sẵn `--retry 2` chống lỗi mạng thoáng qua):
 - **Mỗi 30 phút:** Quét toàn bộ chiến dịch đang chạy có chi tiêu → phát hiện **CPA cao / 0 BĐTT** → gửi cảnh báo về **Telegram Bot**.
 - **09:00 & 15:00 (giờ VN):** Quét **Sức khỏe TKQC (lỗi thẻ/vô hiệu hóa)** + **Mỏi bài (Frequency cao)** + **Cảnh báo Meta Token sắp hết hạn (≤ 7 ngày)** + **Tự dọn dẹp dữ liệu DB cũ**.
-- **17:00 (giờ VN):** Tự động chốt mốc **`17h`** cho toàn bộ hồ sơ nhân sự → lưu vào App → đẩy lên Google Sheet → **gửi 2 ảnh PNG báo cáo tổng hợp (Hà Nội & TP.HCM) về Telegram**.
+- **16:50 (giờ VN):** Tự động chốt mốc **`17h`** cho toàn bộ hồ sơ nhân sự → lưu vào App → đẩy lên Google Sheet → **gửi 2 ảnh PNG báo cáo tổng hợp (Hà Nội & TP.HCM) về Telegram**.
 - **00:05 hôm sau (giờ VN):** Tự động chốt trọn vẹn mốc **`24h`** của ngày hôm qua → lưu vào App → đẩy lên Google Sheet → **gửi 2 ảnh PNG báo cáo tổng hợp về Telegram**.
 
 ---
