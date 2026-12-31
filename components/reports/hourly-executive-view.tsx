@@ -271,11 +271,18 @@ export default function HourlyExecutiveView({
       setSendingTg(false);
     }
   }
-  // Chỉ lấy đúng khung giờ đang chọn (17h HOẶC 24h) để không bao giờ cộng đúp 17h + 24h trong cùng 1 ngày
-  const slotEntries = useMemo(
-    () => entries.filter((e) => e.timeSlot === selectedSlot),
-    [entries, selectedSlot]
-  );
+  // Với mỗi (ngày, nhân sự, dịch vụ), tự động chọn bản ghi chốt cuối ngày (24h ưu tiên hơn 17h) để không bao giờ cộng đúp 2 mốc
+  const slotEntries = useMemo(() => {
+    const byKey = new Map<string, HourlySummaryEntry>();
+    for (const e of entries) {
+      const key = `${e.reportDate}||${(e.staffLabel || "").trim().toLowerCase()}||${(e.serviceName || "").trim().toLowerCase()}`;
+      const existing = byKey.get(key);
+      if (!existing || (existing.timeSlot !== "24h" && e.timeSlot === "24h")) {
+        byKey.set(key, e);
+      }
+    }
+    return Array.from(byKey.values());
+  }, [entries]);
 
   // 1. Tổng hợp toàn kênh Facebook theo từng Dịch vụ
   const { totalByService, grandTotal, staffBlocks } = useMemo(() => {
@@ -427,41 +434,20 @@ export default function HourlyExecutiveView({
 
   return (
     <div className="space-y-6">
-      {/* Thanh tiêu đề & chọn mốc khung giờ 17h / 24h */}
+      {/* Thanh tiêu đề báo cáo tổng hợp */}
       <div className="flex flex-col gap-3 rounded-2xl border border-emerald-800/50 bg-emerald-950/20 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h3 className="text-base font-bold text-white">
-            BÁO CÁO TỔNG HỢP THEO KHUNG GIỜ —{" "}
+            BÁO CÁO TỔNG HỢP KÊNH FACEBOOK —{" "}
             <span className="text-emerald-400">{branchLabel.toUpperCase()}</span>
           </h3>
           <p className="mt-0.5 text-xs text-slate-400">
             Từ <strong className="text-slate-200">{formatDmy(sinceYmd)}</strong> đến{" "}
-            <strong className="text-slate-200">{formatDmy(untilYmd)}</strong> • Chỉ tính dữ liệu chốt đúng mốc{" "}
-            <strong className="text-white">{selectedSlot === "17h" ? "17h (17:00)" : "24h (00:05 hôm sau)"}</strong> (không cộng trùng 2 mốc).
+            <strong className="text-slate-200">{formatDmy(untilYmd)}</strong> • Tự động lấy số liệu đầy đủ nhất trong ngày (không cộng trùng mốc 17h &amp; 24h).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <div className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-1">
-            {(["17h", "24h"] as const).map((slot) => (
-              <button
-                key={slot}
-                type="button"
-                onClick={() => onChangeSlot(slot)}
-                className={cn(
-                  "rounded-lg px-3.5 py-1.5 text-xs font-bold transition",
-                  selectedSlot === slot
-                    ? slot === "17h"
-                      ? "bg-emerald-600 text-white shadow"
-                      : "bg-blue-600 text-white shadow"
-                    : "text-slate-400 hover:text-white"
-                )}
-              >
-                Mốc {slot}
-              </button>
-            ))}
-          </div>
-
           <button
             type="button"
             onClick={openActualsModal}
