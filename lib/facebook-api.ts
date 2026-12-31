@@ -1925,3 +1925,54 @@ export async function fetchCampaignAdsFatigue(params: {
   ads.sort((a, b) => b.spend - a.spend);
   return { ok: true, ads };
 }
+
+export interface ResolvedFbAdInfo {
+  adId: string;
+  adName: string;
+  accountId: string; // dạng số không có act_
+  campaignId: string;
+  campaignName: string;
+}
+
+/**
+ * Truy tìm thông tin nhiều ID bài quảng cáo (`ad_id`) cùng lúc qua Meta Graph API (tối đa 50 ID / 1 request)
+ * để tự động xác định TKQC (`account_id`) & tên chiến dịch (`campaign.name`) phục vụ chia doanh thu thực cho nhân sự.
+ */
+export async function resolveFacebookAdIdsBatch(
+  adIds: string[],
+  encryptedAccessToken: string
+): Promise<Map<string, ResolvedFbAdInfo>> {
+  const result = new Map<string, ResolvedFbAdInfo>();
+  const uniqueIds = Array.from(new Set(adIds.map((x) => x.trim()).filter((x) => /^\d{6,}$/.test(x))));
+  if (uniqueIds.length === 0) return result;
+
+  const plainToken = decryptToken(encryptedAccessToken);
+  if (!plainToken) return result;
+
+  const CHUNK_SIZE = 50;
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+    const url =
+      `https://graph.facebook.com/${FB_GRAPH_VERSION}/` +
+      `?ids=${encodeURIComponent(chunk.join(","))}` +
+      `&fields=${encodeURIComponent("id,name,account_id,campaign{id,name}")}`;
+
+    const res = await fetchMetaJsonWithRetry(url, 1, plainToken);
+    if (!res.ok || !res.data || typeof res.data !== "object") continue;
+
+    for (const id of chunk) {
+      const entry = res.data[id];
+      if (!entry || entry.error) continue;
+      const accountId = String(entry.account_id || "").replace(/^act_/i, "");
+      result.set(id, {
+        adId: id,
+        adName: String(entry.name || ""),
+        accountId,
+        campaignId: String(entry.campaign?.id || ""),
+        campaignName: String(entry.campaign?.name || ""),
+      });
+    }
+  }
+
+  return result;
+}

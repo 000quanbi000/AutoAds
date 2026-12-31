@@ -350,9 +350,10 @@ model AlertRecipient {
 model SheetReportConfig {
   id              String    @id @default(cuid())
   ownerId         String    // Tài khoản nắm quyền kết nối Facebook Ads (thường là Admin)
-  profileName     String    @default("Mặc định") // Tên hồ sơ nhân sự (VD: "Quân - HN", "Nam - HCM")
-  staffKeywords   String    @default("") // Từ khóa lọc tên nhân sự trong tên chiến dịch (VD: "Quan, Quân"). Để trống = lấy tất cả
-  branchFilter    String    @default("ALL") // "ALL" | "HN" | "HCM"
+  profileName          String    @default("Mặc định") // Tên hồ sơ nhân sự (VD: "Quân - HN", "Nam - HCM")
+  staffKeywords        String    @default("") // Từ khóa lọc tên nhân sự trong tên chiến dịch (VD: "Quan, Quân"). Để trống = lấy tất cả
+  assignedAdAccountIds String    @default("") // Danh sách ID TKQC hoặc 4-5 số cuối ID Ads của nhân sự (VD: "0397, 0229")
+  branchFilter         String    @default("ALL") // "ALL" | "HN" | "HCM"
   enabled         Boolean   @default(true)
   webhookUrl      String    @db.Text
   webhookSecret   String?

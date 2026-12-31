@@ -439,13 +439,46 @@ export function aggregateCampaignsByServices(
 }
 
 /**
+ * Tách danh sách ID TKQC hoặc 4-5 số cuối ID Ads (VD: "0397, 0229, 30581" hoặc "act_1234560397")
+ */
+export function parseAssignedIdTokens(raw?: string | null): string[] {
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(/[\s,;]+/)
+        .map((x) => x.trim().replace(/^act_/i, ""))
+        .filter((x) => x.length >= 3)
+    )
+  );
+}
+
+/**
+ * Kiểm tra fbAccountId có khớp với danh sách ID Ads (hoặc 4-5 số cuối ID Ads) của nhân sự không.
+ */
+export function adAccountMatchesAssignedIds(
+  fbAccountId: string | null | undefined,
+  assignedIds: string | null | undefined
+): boolean {
+  const tokens = parseAssignedIdTokens(assignedIds);
+  if (tokens.length === 0 || !fbAccountId) return false;
+  const clean = fbAccountId.trim().replace(/^act_/i, "");
+  return tokens.some(
+    (tok) =>
+      clean === tok ||
+      (tok.length >= 4 && clean.endsWith(tok)) ||
+      (clean.length >= 4 && tok.endsWith(clean))
+  );
+}
+
+/**
  * Quét trực tiếp số liệu insights 1 ngày từ Facebook cho toàn bộ TKQC của 1 ownerId
  * (Nếu là ADMIN: tự động quét toàn bộ TKQC đã kết nối của cả công ty, khử trùng lặp theo fbAccountId để không quét đúp)
  */
 export async function fetchOwnerFacebookInsightsForDate(
   ownerId: string,
   dateYmd: string,
-  filterHint?: { staffKeywords?: string; branchFilter?: string }
+  filterHint?: { staffKeywords?: string; branchFilter?: string; assignedAdAccountIds?: string }
 ): Promise<{
   items: CampaignInsightSnapshotItem[];
   syncedAccounts: number;
@@ -459,9 +492,12 @@ export async function fetchOwnerFacebookInsightsForDate(
   });
   const isAdmin = owner?.role === "ADMIN";
 
-  // Nếu quét riêng 1 nhân sự (có staffKeywords): chỉ gọi Meta API cho các TKQC thực sự có chiến dịch của nhân sự đó (giảm 80-90% thời gian quét!)
+  // Ưu tiên lọc thẳng theo danh sách ID Ads (4-5 số cuối hoặc full act_xxx) nếu nhân sự đã khai báo -> siêu nhanh & chính xác 100%
+  const assignedTokens = parseAssignedIdTokens(filterHint?.assignedAdAccountIds);
+
+  // Nếu chưa khai báo ID Ads nhưng có staffKeywords: chỉ gọi Meta API cho các TKQC có chiến dịch của nhân sự đó
   let targetAdAccountIds: Set<string> | null = null;
-  if (filterHint?.staffKeywords && filterHint.staffKeywords.trim().length > 0) {
+  if (assignedTokens.length === 0 && filterHint?.staffKeywords && filterHint.staffKeywords.trim().length > 0) {
     const dbCamps = await db.campaign.findMany({
       where: isAdmin ? {} : { adAccount: { ownerId } },
       select: { adAccountId: true, name: true },
@@ -477,7 +513,7 @@ export async function fetchOwnerFacebookInsightsForDate(
     }
   }
 
-  const rawAccounts = await db.adAccount.findMany({
+  let rawAccounts = await db.adAccount.findMany({
     where: {
       ...(isAdmin ? {} : { ownerId }),
       ...(targetAdAccountIds ? { id: { in: Array.from(targetAdAccountIds) } } : {}),
@@ -495,6 +531,15 @@ export async function fetchOwnerFacebookInsightsForDate(
     },
     orderBy: { updatedAt: "desc" },
   });
+
+  if (assignedTokens.length > 0) {
+    const byAssigned = rawAccounts.filter((acc) =>
+      adAccountMatchesAssignedIds(acc.fbAccountId, filterHint?.assignedAdAccountIds)
+    );
+    if (byAssigned.length > 0) {
+      rawAccounts = byAssigned;
+    }
+  }
 
   // Khử trùng lặp theo fbAccountId (ưu tiên bản ghi thuộc chính ownerId hoặc cập nhật mới nhất)
   const dedupMap = new Map<string, (typeof rawAccounts)[number]>();
@@ -608,6 +653,7 @@ export async function pushSheetReportForConfig(params: {
     const fetched = await fetchOwnerFacebookInsightsForDate(config.ownerId, dateYmd, {
       staffKeywords: config.staffKeywords,
       branchFilter: config.branchFilter,
+      assignedAdAccountIds: config.assignedAdAccountIds,
     });
     allCampaignItems = fetched.items;
     syncedAccounts = fetched.syncedAccounts;
@@ -666,10 +712,40 @@ export async function pushSheetReportForConfig(params: {
     };
   }
 
-  // Lọc chiến dịch theo từ khóa tên nhân sự (staffKeywords) và cơ sở (branchFilter: ALL / HN / HCM)
-  const scopedCampaignItems = allCampaignItems.filter((c) =>
-    campaignMatchesStaffAndBranch(c.campaignName, config.staffKeywords, config.branchFilter)
-  );
+  // Lọc chiến dịch theo cơ chế Hybrid 2 lớp:
+  // - Nếu nhân sự đã gán ID Ads (assignedAdAccountIds): khớp thẳng theo ID TKQC (4-5 số cuối hoặc full act_xxx).
+  //   + Nếu TKQC đó là của RIÊNG nhân sự này -> lấy 100% chiến dịch (không sợ đặt sai tên camp).
+  //   + Nếu TKQC đó có >= 2 nhân sự dùng chung (VD đuôi 0589) -> kết hợp lọc thêm staffKeywords để không cộng đúp.
+  // - Nếu chưa gán ID Ads -> dùng lọc theo staffKeywords & branchFilter như cũ.
+  const hasAssignedIds = parseAssignedIdTokens(config.assignedAdAccountIds).length > 0;
+  let otherAssignedLists: string[] = [];
+  if (hasAssignedIds) {
+    const otherProfiles = await db.sheetReportConfig.findMany({
+      where: {
+        enabled: true,
+        id: { not: config.id },
+        assignedAdAccountIds: { not: "" },
+      },
+      select: { assignedAdAccountIds: true },
+    });
+    otherAssignedLists = otherProfiles.map((p) => p.assignedAdAccountIds);
+  }
+
+  const scopedCampaignItems = allCampaignItems.filter((c) => {
+    if (hasAssignedIds) {
+      const inMyAccount = adAccountMatchesAssignedIds(c.fbAccountId, config.assignedAdAccountIds);
+      if (!inMyAccount) return false;
+
+      const isSharedAccount = otherAssignedLists.some((otherIds) =>
+        adAccountMatchesAssignedIds(c.fbAccountId, otherIds)
+      );
+      if (isSharedAccount && config.staffKeywords && config.staffKeywords.trim().length > 0) {
+        return campaignMatchesStaffAndBranch(c.campaignName, config.staffKeywords, config.branchFilter);
+      }
+      return campaignMatchesStaffAndBranch(c.campaignName, "", config.branchFilter);
+    }
+    return campaignMatchesStaffAndBranch(c.campaignName, config.staffKeywords, config.branchFilter);
+  });
 
   const { items, unmatchedCampaigns } = aggregateCampaignsByServices(scopedCampaignItems, serviceRules);
 

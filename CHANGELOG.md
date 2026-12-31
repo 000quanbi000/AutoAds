@@ -152,6 +152,9 @@
   - Thêm `actualVisits`, `actualRevenue`, `actualUpdatedAt` vào `HourlyServiceReport` (giữ nguyên không bị ghi đè khi quét lại Facebook Ads).
   - Bổ sung nút **Nhập Khách đến / Doanh thu** ngay trên Báo cáo Tổng hợp + 4 thẻ KPI (**Khách đến viện**, **Chi phí/Khách đến**, **Doanh thu chốt thực**, **ROAS thực**) + cột `Khách đến / Doanh thu thực / ROAS thực` trên Bảng 1, thẻ từng nhân sự và file Xuất Excel.
   - Hỗ trợ API 2 chiều `POST /api/sheet-reports/actuals` (xác thực `Bearer CRON_SECRET` hoặc Editor) để Google Sheet Chốt Sale / CRM tự động đẩy ngược dữ liệu chốt đơn về App.
+- **Chia chiến dịch & Doanh thu thực theo 4–5 số cuối ID Ads / Ad ID Meta API** ([schema.prisma](prisma/schema.prisma), [lib/sheet-report.ts](lib/sheet-report.ts), [lib/facebook-api.ts](lib/facebook-api.ts), [actuals/route.ts](app/api/sheet-reports/actuals/route.ts), [hourly-reports-tab.tsx](components/reports/hourly-reports-tab.tsx), [hourly-executive-view.tsx](components/reports/hourly-executive-view.tsx)):
+  - Thêm cột `assignedAdAccountIds` vào Hồ sơ Nhân sự (`SheetReportConfig`) cho phép lưu danh sách 4–5 số cuối ID Ads (VD: `0397, 0229`), cơ chế Hybrid tự xử lý cả đuôi ID dùng chung (`0589`) kết hợp `staffKeywords`.
+  - Thêm `resolveFacebookAdIdsBatch` truy tìm `ad_id` qua Meta API và tab **Chia tự động theo ID Ads (4 số cuối / Ad ID)** ngay trong modal nhập Doanh thu thực.
 
 ---
 

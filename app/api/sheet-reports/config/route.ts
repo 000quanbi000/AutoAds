@@ -97,6 +97,11 @@ export async function POST(request: Request) {
     const profileName =
       String(body.profileName || body.staffLabel || body.sheetTabName || "Hồ sơ mới").trim();
     const staffKeywords = String(body.staffKeywords || "").trim();
+    const assignedAdAccountIds = String(body.assignedAdAccountIds || "")
+      .split(/[\s,;]+/)
+      .map((x) => x.trim().replace(/^act_/i, ""))
+      .filter(Boolean)
+      .join(", ");
     const rawBranch = String(body.branchFilter || "ALL").toUpperCase();
     const branchFilter = rawBranch === "HN" || rawBranch === "HCM" ? rawBranch : "ALL";
     const webhookUrl = String(body.webhookUrl || "").trim();
@@ -135,6 +140,7 @@ export async function POST(request: Request) {
         data: {
           profileName,
           staffKeywords,
+          assignedAdAccountIds,
           branchFilter,
           enabled,
           webhookUrl,
@@ -155,6 +161,7 @@ export async function POST(request: Request) {
           ownerId: targetOwnerId,
           profileName,
           staffKeywords,
+          assignedAdAccountIds,
           branchFilter,
           enabled,
           webhookUrl,

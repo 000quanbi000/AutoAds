@@ -102,11 +102,19 @@ export default function HourlyExecutiveView({
 
   // Modal đối soát Khách đến viện & Doanh thu thực
   const [actualModalOpen, setActualModalOpen] = useState(false);
+  const [actualModalTab, setActualModalTab] = useState<"manual" | "byId">("manual");
   const [savingActuals, setSavingActuals] = useState(false);
   const [showWebhookHelp, setShowWebhookHelp] = useState(false);
   const [draftActuals, setDraftActuals] = useState<
     Record<string, { visits: string; revenue: string }>
   >({});
+  // Tab chia doanh thu tự động theo 4 số cuối ID Ads hoặc Ad ID
+  const [bulkIdDate, setBulkIdDate] = useState(untilYmd);
+  const [bulkIdMode, setBulkIdMode] = useState<"set" | "add">("add");
+  const [bulkIdText, setBulkIdText] = useState("");
+  const [bulkResult, setBulkResult] = useState<
+    Array<{ inputId: string; staff: string; service: string; visits: number; revenue: number; matched: boolean }>
+  >([]);
 
   function openActualsModal() {
     const init: Record<string, { visits: string; revenue: string }> = {};
@@ -117,7 +125,76 @@ export default function HourlyExecutiveView({
       };
     }
     setDraftActuals(init);
+    setBulkIdDate(untilYmd);
+    setBulkResult([]);
     setActualModalOpen(true);
+  }
+
+  async function handleSaveByIdAds() {
+    const lines = bulkIdText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+
+    const rows = lines.map((line) => {
+      const parts = line.split(/[,\t|;]+/).map((p) => p.trim());
+      const rawId = (parts[0] || "").replace(/^act_/i, "");
+      const isAdId = /^\d{10,}$/.test(rawId);
+      // Hỗ trợ 2 kiểu nhập nhanh:
+      // Kiểu 1 (4 cột): 0397, Mũi, 2, 35000000  (ID Ads, Dịch vụ, Khách đến, Doanh thu)
+      // Kiểu 2 (3 cột): 1202123456789, 1, 25000000 (Ad ID -> Meta API tự tìm dịch vụ, Khách đến, Doanh thu)
+      let serviceName = "";
+      let visits = 1;
+      let revenue = 0;
+
+      if (parts.length >= 4) {
+        serviceName = parts[1];
+        visits = Number(parts[2].replace(/[^\d]/g, "")) || 0;
+        revenue = Number(parts[3].replace(/[^\d]/g, "")) || 0;
+      } else if (parts.length === 3) {
+        if (/^\d+$/.test(parts[1].replace(/[.,]/g, ""))) {
+          visits = Number(parts[1].replace(/[^\d]/g, "")) || 0;
+          revenue = Number(parts[2].replace(/[^\d]/g, "")) || 0;
+        } else {
+          serviceName = parts[1];
+          revenue = Number(parts[2].replace(/[^\d]/g, "")) || 0;
+        }
+      } else if (parts.length === 2) {
+        revenue = Number(parts[1].replace(/[^\d]/g, "")) || 0;
+      }
+
+      return {
+        reportDate: bulkIdDate || untilYmd,
+        timeSlot: selectedSlot,
+        ...(isAdId ? { adId: rawId } : { adAccountSuffix: rawId }),
+        ...(serviceName ? { serviceName } : {}),
+        actualVisits: visits,
+        actualRevenue: revenue,
+      };
+    });
+
+    setSavingActuals(true);
+    setBulkResult([]);
+    try {
+      const res = await fetch("/api/sheet-reports/actuals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: bulkIdMode, rows }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.success) {
+        setTgNotice({ type: "error", text: d.error || "Không thể chia doanh thu theo ID Ads." });
+      } else {
+        setBulkResult(Array.isArray(d.resolvedDetails) ? d.resolvedDetails : []);
+        setTgNotice({ type: "success", text: d.message || "Đã chia doanh thu theo ID Ads!" });
+        onActualsSaved?.();
+      }
+    } catch {
+      setTgNotice({ type: "error", text: "Lỗi kết nối khi truy tìm ID Ads." });
+    } finally {
+      setSavingActuals(false);
+    }
   }
 
   async function handleSaveActuals() {
@@ -746,6 +823,94 @@ export default function HourlyExecutiveView({
             </div>
 
             <div className="overflow-y-auto p-5 space-y-4">
+              {/* Chuyển đổi 2 chế độ nhập */}
+              <div className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setActualModalTab("manual")}
+                  className={cn(
+                    "rounded-lg px-3.5 py-1.5 font-bold transition cursor-pointer",
+                    actualModalTab === "manual"
+                      ? "bg-emerald-600 text-white"
+                      : "text-slate-400 hover:text-white"
+                  )}
+                >
+                  Điền từng dòng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActualModalTab("byId")}
+                  className={cn(
+                    "rounded-lg px-3.5 py-1.5 font-bold transition cursor-pointer",
+                    actualModalTab === "byId"
+                      ? "bg-indigo-600 text-white"
+                      : "text-slate-400 hover:text-white"
+                  )}
+                >
+                  Chia tự động theo ID Ads (4 số cuối / Ad ID)
+                </button>
+              </div>
+
+              {actualModalTab === "byId" ? (
+                <div className="space-y-3 rounded-xl border border-indigo-800/60 bg-indigo-950/20 p-4 text-xs">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase text-slate-400 mb-1">
+                        Ngày ghi nhận
+                      </label>
+                      <input
+                        type="date"
+                        value={bulkIdDate}
+                        onChange={(e) => setBulkIdDate(e.target.value)}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white [color-scheme:dark]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase text-slate-400 mb-1">
+                        Chế độ cập nhật
+                      </label>
+                      <select
+                        value={bulkIdMode}
+                        onChange={(e) => setBulkIdMode(e.target.value as "set" | "add")}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white"
+                      >
+                        <option value="add">Cộng dồn thêm vào số cũ</option>
+                        <option value="set">Ghi đè thay thế số cũ</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-indigo-200 mb-1">
+                      Dán danh sách mỗi dòng 1 bản ghi: <code className="text-amber-300">4 số cuối ID Ads, Dịch vụ, Khách đến, Doanh thu</code> (hoặc <code className="text-emerald-300">Ad ID Facebook, Khách đến, Doanh thu</code> để gọi Meta API tự tìm nhân sự &amp; dịch vụ)
+                    </label>
+                    <textarea
+                      rows={5}
+                      value={bulkIdText}
+                      onChange={(e) => setBulkIdText(e.target.value)}
+                      placeholder={"0397, Mũi, 2, 35000000\n0501, Ngực, 1, 65000000\n120212345678901234, 1, 25000000"}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+
+                  {bulkResult.length > 0 && (
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-3 space-y-1 text-[11px]">
+                      <p className="font-bold text-slate-200 mb-1">Kết quả truy tìm &amp; chia doanh thu:</p>
+                      {bulkResult.map((r, i) => (
+                        <div key={i} className="flex items-center justify-between gap-2">
+                          <span className={r.matched ? "text-emerald-300" : "text-rose-400"}>
+                            {r.matched ? "✅" : "❌"} ID <strong>{r.inputId}</strong> →{" "}
+                            <strong>{r.staff}</strong> ({r.service})
+                          </span>
+                          <span className="text-slate-300">
+                            {r.visits} khách · {formatVnd(r.revenue)} đ
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
               <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
                 <table className="w-full min-w-[680px] text-left text-xs">
                   <thead className="border-b border-slate-800 bg-slate-900 text-[11px] uppercase text-slate-300">
@@ -820,6 +985,7 @@ export default function HourlyExecutiveView({
                   </tbody>
                 </table>
               </div>
+              )}
 
               {/* Hướng dẫn đồng bộ tự động 2 chiều từ Google Sheet Chốt Sale / CRM */}
               <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs">
@@ -868,7 +1034,7 @@ export default function HourlyExecutiveView({
               <button
                 type="button"
                 disabled={savingActuals}
-                onClick={handleSaveActuals}
+                onClick={actualModalTab === "byId" ? handleSaveByIdAds : handleSaveActuals}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-emerald-900/30 hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
               >
                 {savingActuals ? (
@@ -876,7 +1042,9 @@ export default function HourlyExecutiveView({
                 ) : (
                   <Save className="h-3.5 w-3.5" />
                 )}
-                Lưu đối soát &amp; Tính ROAS thực
+                {actualModalTab === "byId"
+                  ? "Truy tìm ID Ads & Chia doanh thu"
+                  : "Lưu đối soát & Tính ROAS thực"}
               </button>
             </div>
           </div>

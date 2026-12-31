@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireCronOrEditor, isAdminRole } from "@/lib/api-auth";
+import {
+  adAccountMatchesAssignedIds,
+  parseServiceRules,
+} from "@/lib/sheet-report";
+import { resolveFacebookAdIdsBatch, type ResolvedFbAdInfo } from "@/lib/facebook-api";
 
 function normKey(s: string): string {
   return String(s || "")
@@ -16,8 +21,20 @@ function normKey(s: string): string {
  * Hỗ trợ 2 chế độ:
  * 1) Cập nhật trực tiếp từ giao diện App theo ID dòng:
  *    { items: [{ id: string, actualVisits: number, actualRevenue: number }] }
- * 2) Đồng bộ 2 chiều từ Google Sheet Chốt Sale / CRM (xác thực qua Bearer CRON_SECRET hoặc session Editor):
- *    { rows: [{ reportDate: "YYYY-MM-DD", staffLabel: "Quân", serviceName: "Mũi", timeSlot?: "17h"|"24h", actualVisits: number, actualRevenue: number }] }
+ * 2) Đồng bộ / Chia doanh thu 2 chiều (từ giao diện Nhập theo ID Ads, Google Sheet Chốt Sale hoặc CRM):
+ *    {
+ *      mode?: "set" | "add", // "set" ghi đè (mặc định), "add" cộng dồn thêm đơn mới
+ *      rows: [{
+ *        reportDate: "YYYY-MM-DD",
+ *        staffLabel?: "Quân",
+ *        adAccountSuffix?: "0397", // 4-5 số cuối ID Ads hoặc full act_xxx
+ *        adId?: "1202...",          // ID bài quảng cáo Facebook (tự gọi Meta API truy ra TKQC + Chiến dịch + Nhân sự + Dịch vụ!)
+ *        serviceName?: "Mũi",
+ *        timeSlot?: "17h" | "24h",
+ *        actualVisits: number,
+ *        actualRevenue: number
+ *      }]
+ *    }
  */
 export async function POST(request: Request) {
   try {
@@ -64,9 +81,11 @@ export async function POST(request: Request) {
       });
     }
 
-    // ── CHẾ ĐỘ 2: ĐỒNG BỘ 2 CHIỀU TỪ GOOGLE SHEET / CRM WEBHOOK ──
+    // ── CHẾ ĐỘ 2: CHIA DOANH THU THEO ID ADS (4 SỐ CUỐI / AD_ID) HOẶC ĐỒNG BỘ 2 CHIỀU CRM/SHEET ──
     if (Array.isArray(body.rows) && body.rows.length > 0) {
       const incoming = body.rows.slice(0, 300);
+      const isAddMode = body.mode === "add";
+
       const dates = Array.from(
         new Set(
           incoming
@@ -82,6 +101,41 @@ export async function POST(request: Request) {
         );
       }
 
+      // 1. Nếu payload có `adId` (ID bài quảng cáo Facebook) -> gọi Meta Graph API Batch để truy ra account_id & campaign.name
+      const adIdsToResolve = incoming
+        .map((r: Record<string, unknown>) => String(r?.adId || "").trim())
+        .filter((x: string) => /^\d{6,}$/.test(x));
+
+      let resolvedAdMap = new Map<string, ResolvedFbAdInfo>();
+      if (adIdsToResolve.length > 0) {
+        const sampleAcc = await db.adAccount.findFirst({
+          where: {
+            accessToken: { not: null },
+            ...(isAdmin ? {} : { ownerId: session?.user?.id }),
+          },
+          select: { accessToken: true },
+          orderBy: { updatedAt: "desc" },
+        });
+        if (sampleAcc?.accessToken) {
+          resolvedAdMap = await resolveFacebookAdIdsBatch(adIdsToResolve, sampleAcc.accessToken);
+        }
+      }
+
+      // 2. Tải danh sách Hồ sơ nhân sự (SheetReportConfig) để map 4 số cuối ID Ads -> staffLabel & serviceName
+      const profiles = await db.sheetReportConfig.findMany({
+        where: isAdmin ? {} : { ownerId: session?.user?.id },
+        select: {
+          id: true,
+          ownerId: true,
+          profileName: true,
+          staffLabel: true,
+          staffKeywords: true,
+          assignedAdAccountIds: true,
+          branchFilter: true,
+          services: true,
+        },
+      });
+
       const candidates = await db.hourlyServiceReport.findMany({
         where: {
           reportDate: { in: dates },
@@ -93,22 +147,97 @@ export async function POST(request: Request) {
           timeSlot: true,
           staffLabel: true,
           serviceName: true,
+          actualVisits: true,
+          actualRevenue: true,
         },
       });
 
       let updatedCount = 0;
       let unmatchedCount = 0;
+      const resolvedDetails: Array<{
+        inputId: string;
+        staff: string;
+        service: string;
+        visits: number;
+        revenue: number;
+        matched: boolean;
+      }> = [];
       const now = new Date();
 
       for (const raw of incoming) {
         const reportDate = String(raw?.reportDate || "").trim();
-        const staffKey = normKey(String(raw?.staffLabel || ""));
-        const serviceKey = normKey(String(raw?.serviceName || ""));
+        let staffLabelInput = String(raw?.staffLabel || "").trim();
+        let serviceNameInput = String(raw?.serviceName || "").trim();
+        let adAccountSuffix = String(raw?.adAccountSuffix || raw?.fbAccountId || "")
+          .trim()
+          .replace(/^act_/i, "");
+        const adId = String(raw?.adId || "").trim();
         const preferredSlot =
           raw?.timeSlot === "17h" || raw?.timeSlot === "24h" ? String(raw.timeSlot) : null;
 
-        if (!reportDate || !serviceKey) {
+        // Nếu có adId và tra được từ Meta API -> tự điền adAccountSuffix & nhận diện dịch vụ từ campaignName
+        const adInfo = adId ? resolvedAdMap.get(adId) : undefined;
+        if (adInfo) {
+          if (!adAccountSuffix && adInfo.accountId) {
+            adAccountSuffix = adInfo.accountId;
+          }
+        }
+
+        // Nếu có adAccountSuffix (VD: "0397", "0229" hoặc accountId từ Meta API) -> tìm hồ sơ nhân sự khớp
+        let matchedProfile: (typeof profiles)[number] | undefined;
+        if (adAccountSuffix && !staffLabelInput) {
+          const matchingProfiles = profiles.filter((p) =>
+            adAccountMatchesAssignedIds(adAccountSuffix, p.assignedAdAccountIds)
+          );
+          if (matchingProfiles.length === 1) {
+            matchedProfile = matchingProfiles[0];
+          } else if (matchingProfiles.length > 1 && adInfo?.campaignName) {
+            // Nếu đuôi ID dùng chung (VD 0589 giữa Tuấn Anh & Khôi) -> phân biệt bằng tên chiến dịch từ Meta API
+            const normCamp = normKey(adInfo.campaignName);
+            matchedProfile =
+              matchingProfiles.find((p) =>
+                (p.staffKeywords || p.staffLabel || p.profileName)
+                  .split(",")
+                  .map((k) => normKey(k))
+                  .filter(Boolean)
+                  .some((kw) => normCamp.includes(kw))
+              ) || matchingProfiles[0];
+          } else if (matchingProfiles.length > 1) {
+            matchedProfile = matchingProfiles[0];
+          }
+
+          if (matchedProfile) {
+            staffLabelInput = matchedProfile.staffLabel || matchedProfile.profileName;
+          }
+        }
+
+        // Nếu chưa có serviceName nhưng có campaignName từ Meta API -> tự khớp theo bộ dịch vụ của hồ sơ
+        if (!serviceNameInput && adInfo?.campaignName) {
+          const normCamp = normKey(adInfo.campaignName);
+          const rules = parseServiceRules(matchedProfile?.services || profiles[0]?.services || []);
+          const foundRule = rules.find((r) =>
+            r.keywords.some((kw) => normCamp.includes(normKey(kw)))
+          );
+          if (foundRule) {
+            serviceNameInput = foundRule.serviceName;
+          }
+        }
+
+        const staffKey = normKey(staffLabelInput);
+        const serviceKey = normKey(serviceNameInput);
+        const actualVisits = Math.max(0, Math.round(Number(raw.actualVisits) || 0));
+        const actualRevenue = Math.max(0, Math.round(Number(raw.actualRevenue) || 0));
+
+        if (!reportDate || (!staffKey && !serviceKey)) {
           unmatchedCount++;
+          resolvedDetails.push({
+            inputId: adId || adAccountSuffix || staffLabelInput || "—",
+            staff: staffLabelInput || "Không rõ nhân sự",
+            service: serviceNameInput || "Không rõ dịch vụ",
+            visits: actualVisits,
+            revenue: actualRevenue,
+            matched: false,
+          });
           continue;
         }
 
@@ -122,39 +251,60 @@ export async function POST(request: Request) {
             (cStaff.length > 0 &&
               (cStaff === staffKey || cStaff.includes(staffKey) || staffKey.includes(cStaff)));
           const svcOk =
-            cSvc.length > 0 &&
-            (cSvc === serviceKey || cSvc.includes(serviceKey) || serviceKey.includes(cSvc));
+            !serviceKey ||
+            (cSvc.length > 0 &&
+              (cSvc === serviceKey || cSvc.includes(serviceKey) || serviceKey.includes(cSvc)));
           return staffOk && svcOk;
         });
 
         if (matched.length === 0) {
           unmatchedCount++;
+          resolvedDetails.push({
+            inputId: adId || adAccountSuffix || staffLabelInput,
+            staff: staffLabelInput || "Chưa khớp hồ sơ",
+            service: serviceNameInput || "Chưa khớp dịch vụ",
+            visits: actualVisits,
+            revenue: actualRevenue,
+            matched: false,
+          });
           continue;
         }
 
-        const actualVisits = Math.max(0, Math.round(Number(raw.actualVisits) || 0));
-        const actualRevenue = Math.max(0, Math.round(Number(raw.actualRevenue) || 0));
-
-        // Nếu không truyền timeSlot, ưu tiên cập nhật mốc 24h (chốt ngày), fallback mốc đầu tiên khớp
         const target =
           (!preferredSlot ? matched.find((m) => m.timeSlot === "24h") : null) || matched[0];
+
+        const nextVisits = isAddMode ? (target.actualVisits || 0) + actualVisits : actualVisits;
+        const nextRevenue = isAddMode ? (target.actualRevenue || 0) + actualRevenue : actualRevenue;
 
         await db.hourlyServiceReport.update({
           where: { id: target.id },
           data: {
-            actualVisits,
-            actualRevenue,
+            actualVisits: nextVisits,
+            actualRevenue: nextRevenue,
             actualUpdatedAt: now,
           },
         });
+        // Cập nhật bản nhớ tạm để nếu có nhiều dòng cùng ngày/NV/dịch vụ trong 1 lượt `mode: "add"` thì cộng dồn chính xác
+        target.actualVisits = nextVisits;
+        target.actualRevenue = nextRevenue;
+
         updatedCount++;
+        resolvedDetails.push({
+          inputId: adId || adAccountSuffix || staffLabelInput,
+          staff: target.staffLabel,
+          service: target.serviceName,
+          visits: actualVisits,
+          revenue: actualRevenue,
+          matched: true,
+        });
       }
 
       return NextResponse.json({
         success: true,
         updatedCount,
         unmatchedCount,
-        message: `Đồng bộ 2 chiều thành công ${updatedCount} dòng (không khớp: ${unmatchedCount}).`,
+        resolvedDetails,
+        message: `Đã tự động chia & đối soát thành công ${updatedCount} dòng (không khớp: ${unmatchedCount}).`,
       });
     }
 

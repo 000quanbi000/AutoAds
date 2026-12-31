@@ -40,6 +40,7 @@ interface StaffProfile {
   ownerId: string;
   profileName: string;
   staffKeywords: string;
+  assignedAdAccountIds?: string;
   branchFilter: string; // "ALL" | "HN" | "HCM"
   enabled: boolean;
   webhookUrl: string;
@@ -142,6 +143,7 @@ export default function HourlyReportsTab() {
   // Active profile form fields
   const [profileName, setProfileName] = useState("Quân");
   const [staffKeywords, setStaffKeywords] = useState("");
+  const [assignedAdAccountIds, setAssignedAdAccountIds] = useState("");
   const [branchFilter, setBranchFilter] = useState<"ALL" | "HN" | "HCM">("ALL");
   const [enabled, setEnabled] = useState(true);
   const [webhookUrl, setWebhookUrl] = useState("");
@@ -178,6 +180,7 @@ export default function HourlyReportsTab() {
     setEditingConfigId(p.id);
     setProfileName(p.profileName || p.staffLabel || "Mặc định");
     setStaffKeywords(p.staffKeywords || "");
+    setAssignedAdAccountIds(p.assignedAdAccountIds || "");
     setBranchFilter(
       p.branchFilter === "HN" || p.branchFilter === "HCM" ? p.branchFilter : "ALL"
     );
@@ -209,6 +212,7 @@ export default function HourlyReportsTab() {
       setEditingConfigId("new");
       setProfileName("");
       setStaffKeywords("");
+      setAssignedAdAccountIds("");
       setBranchFilter("ALL");
       setEnabled(true);
       setWebhookUrl(existingUrl);
@@ -364,6 +368,7 @@ export default function HourlyReportsTab() {
           configId: editingConfigId,
           profileName: finalProfileName,
           staffKeywords,
+          assignedAdAccountIds,
           branchFilter,
           enabled,
           webhookUrl,
@@ -964,6 +969,22 @@ export default function HourlyReportsTab() {
                       <option value="HN" className="bg-slate-900">Hà Nội (HN)</option>
                       <option value="HCM" className="bg-slate-900">TP.HCM (TC2)</option>
                     </select>
+                  </div>
+
+                  <div className="sm:col-span-12">
+                    <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-indigo-300">
+                      ID Ads / 4–5 số cuối TKQC của nhân sự (Ưu tiên chia chiến dịch &amp; Doanh thu thực)
+                    </label>
+                    <input
+                      type="text"
+                      value={assignedAdAccountIds}
+                      onChange={(e) => setAssignedAdAccountIds(e.target.value)}
+                      placeholder="VD: 0397, 0229 hoặc 0501, 0722, 30581 (phân cách bằng dấu phẩy hoặc dấu cách)"
+                      className={inputClass}
+                    />
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      💡 Nhập 4–5 số cuối ID Ads (hoặc full <code className="text-slate-300">act_xxx</code>). Nếu 2 nhân sự dùng chung 1 đuôi ID (VD <code className="text-amber-300">0589</code>), hệ thống tự kết hợp thêm Từ khóa tên NV phía trên để không cộng trùng.
+                    </p>
                   </div>
                 </div>
 
