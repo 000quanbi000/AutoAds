@@ -16,6 +16,7 @@
 7. [Hướng dẫn sử dụng các trang vận hành hàng ngày](#7-hướng-dẫn-sử-dụng-các-trang-vận-hành-hàng-ngày)
 8. [Lịch chạy tự động (Cron Jobs)](#8-lịch-chạy-tự-động-cron-jobs)
 9. [Xử lý sự cố thường gặp (Troubleshooting)](#9-xử-lý-sự-cố-thường-gặp-troubleshooting)
+10. [Hạ tầng Bảo vệ & Giám sát Production (Upstash Redis & Sentry)](#10-hạ-tầng-bảo-vệ--giám-sát-production-upstash-redis--sentry)
 
 ---
 
@@ -203,3 +204,19 @@ Hệ thống chạy tự động trên GitHub Actions (đã cài sẵn `--retry 
    - Vào `/settings` → mục **Pancake** bấm **Đồng bộ Pancake (7 ngày)** trước để cập nhật khách mới nhắn tin gần đây rồi mới bấm đối soát lại.
 5. **Tài khoản bị khóa tạm 15 phút:**
    - Do nhập sai mật khẩu 5 lần liên tiếp — đợi hết 15 phút thử lại, hoặc nhờ `ADMIN` đặt lại mật khẩu tại trang `/users`.
+
+---
+
+## 10. Hạ tầng Bảo vệ & Giám sát Production (Upstash Redis & Sentry)
+
+Hệ thống đã kết nối sẵn 2 dịch vụ hạ tầng chuẩn SaaS trên Vercel Environment Variables:
+
+### 10.1. Upstash Redis — "Người gác cổng dùng chung" (Chống dò mật khẩu & Chống spam API)
+- **Tác dụng:** Làm bộ nhớ trung tâm siêu tốc (đặt tại Singapore — `console.upstash.com`, database `autoads-ratelimit`) dùng chung giữa toàn bộ các máy chủ Vercel Serverless.
+- **Bảo vệ trực tiếp:** Tự động chặn lập tức (`HTTP 429`) nếu có người hoặc bot spam đăng nhập, spam mã 2FA, hoặc gọi dồn dập các API nhạy cảm (Facebook Discover/Launch, Telegram, Pancake) vượt quá 15–20 lần / 5 phút.
+- **Biến môi trường trên Vercel:** `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`.
+
+### 10.2. Sentry — "Hộp đen tự động bắt lỗi 24/7" (Giám sát sự cố)
+- **Tác dụng:** Tự động ghi nhận mọi lỗi phát sinh trên **Server** (`instrumentation.ts`) lẫn **Trình duyệt của nhân sự** (`app/global-error.tsx`) — ghi rõ lỗi gì, ở trang nào, đúng dòng code nào — rồi gửi về bảng điều khiển **`thu-cuc.sentry.io`** (project `autoads-facebook`).
+- **Bảo mật tuyệt đối:** Mọi Facebook Token, Telegram Token, Pancake Token và `access_token` đều được tự động che dấu (`[REDACTED]`) trước khi gửi lên Sentry nên không bao giờ lộ API Key.
+- **Biến môi trường trên Vercel:** `SENTRY_DSN`.
