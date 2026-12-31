@@ -478,7 +478,8 @@ export function adAccountMatchesAssignedIds(
 export async function fetchOwnerFacebookInsightsForDate(
   ownerId: string,
   dateYmd: string,
-  filterHint?: { staffKeywords?: string; branchFilter?: string; assignedAdAccountIds?: string }
+  filterHint?: { staffKeywords?: string; branchFilter?: string; assignedAdAccountIds?: string },
+  untilYmd?: string
 ): Promise<{
   items: CampaignInsightSnapshotItem[];
   syncedAccounts: number;
@@ -556,7 +557,7 @@ export async function fetchOwnerFacebookInsightsForDate(
 
   // Quét tốc độ cao bằng Meta Graph Batch API (gom tới 25 TKQC vào 1 HTTP POST duy nhất!)
   const { items, syncedAccounts, syncErrors, firstError } =
-    await fetchFacebookCampaignInsightsBatch(adAccounts, dateYmd, dateYmd);
+    await fetchFacebookCampaignInsightsBatch(adAccounts, dateYmd, untilYmd || dateYmd);
 
   return {
     items,
@@ -1183,5 +1184,163 @@ export async function runScheduledSheetReports(
     succeeded: results.filter((r) => r.ok).length,
     failed: results.filter((r) => !r.ok).length,
     results,
+  };
+}
+
+/**
+ * Quét TRỰC TIẾP khoảng nhiều ngày (VD: 01/10/2026 -> 31/12/2026 hoặc cả năm) từ Meta Graph Batch API
+ * trong 1 lượt duy nhất để khớp 100% Trình quản lý quảng cáo (không bị thiếu ngày cũ chưa lưu DB),
+ * đồng thời vẫn gộp thêm Doanh thu thực / Khách đến đã đối soát trong DB.
+ */
+export async function buildLiveExecutiveRangeReport(params: {
+  ownerId: string;
+  isAdmin: boolean;
+  sinceYmd: string;
+  untilYmd: string;
+  configId?: string; // "ALL" hoặc ID hồ sơ cụ thể
+  branchFilter?: string; // "all" | "HN" | "HCM"
+}) {
+  const { ownerId, isAdmin, sinceYmd, untilYmd, configId, branchFilter } = params;
+
+  const configs = await db.sheetReportConfig.findMany({
+    where: {
+      enabled: true,
+      ...(isAdmin ? {} : { ownerId }),
+      ...(configId && configId !== "ALL" ? { id: configId } : {}),
+      ...(branchFilter && branchFilter !== "all" ? { branchFilter } : {}),
+    },
+    include: {
+      owner: { select: { name: true } },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
+  if (configs.length === 0) {
+    return {
+      ok: false,
+      error: "Chưa có hồ sơ nhân sự nào khớp bộ lọc để quét.",
+      entries: [],
+      syncedAccounts: 0,
+      totalAccounts: 0,
+      profileCount: 0,
+    };
+  }
+
+  // Quét 1 phát duy nhất toàn bộ khoảng sinceYmd -> untilYmd qua Meta Graph Batch API (25 TK/POST)
+  const singleConfig = configs.length === 1 ? configs[0] : null;
+  const fetchOwnerId = isAdmin ? configs[0].ownerId : ownerId;
+  const fetched = await fetchOwnerFacebookInsightsForDate(
+    fetchOwnerId,
+    sinceYmd,
+    singleConfig
+      ? {
+          staffKeywords: singleConfig.staffKeywords,
+          branchFilter: singleConfig.branchFilter,
+          assignedAdAccountIds: singleConfig.assignedAdAccountIds,
+        }
+      : undefined,
+    untilYmd
+  );
+
+  if (fetched.syncedAccounts === 0) {
+    return {
+      ok: false,
+      error:
+        fetched.firstError ||
+        `Không thể kéo số liệu từ Meta API (0/${fetched.totalAccounts} TKQC thành công).`,
+      entries: [],
+      syncedAccounts: 0,
+      totalAccounts: fetched.totalAccounts,
+      profileCount: configs.length,
+    };
+  }
+
+  // Kéo thêm tổng actualVisits & actualRevenue đã nhập/đối soát trong DB trong khoảng ngày này
+  const dbActuals = await db.hourlyServiceReport.findMany({
+    where: {
+      reportDate: { gte: sinceYmd, lte: untilYmd },
+      ...(isAdmin ? {} : { ownerId }),
+      OR: [{ actualVisits: { gt: 0 } }, { actualRevenue: { gt: 0 } }],
+    },
+    select: {
+      staffLabel: true,
+      serviceName: true,
+      actualVisits: true,
+      actualRevenue: true,
+    },
+  });
+
+  const actualMap = new Map<string, { visits: number; revenue: number }>();
+  for (const r of dbActuals) {
+    const key = `${r.staffLabel.trim().toLowerCase()}||${r.serviceName.trim().toLowerCase()}`;
+    const cur = actualMap.get(key) || { visits: 0, revenue: 0 };
+    cur.visits += r.actualVisits || 0;
+    cur.revenue += r.actualRevenue || 0;
+    actualMap.set(key, cur);
+  }
+
+  const entries: Array<{
+    id: string;
+    ownerId: string;
+    configId: string;
+    reportDate: string;
+    source: string;
+    timeSlot: string;
+    branch: string;
+    serviceName: string;
+    staffLabel: string;
+    msg: number;
+    spend: number;
+    purchases: number;
+    actualVisits: number;
+    actualRevenue: number;
+    matchedCampaigns: number;
+    sheetSynced: boolean;
+    owner?: { name: string | null } | null;
+  }> = [];
+
+  for (const cfg of configs) {
+    const serviceRules = parseServiceRules(cfg.services);
+    if (serviceRules.length === 0) continue;
+
+    const scoped = fetched.items.filter((c) =>
+      campaignMatchesStaffAndBranch(c.campaignName, cfg.staffKeywords, cfg.branchFilter)
+    );
+    const { items } = aggregateCampaignsByServices(scoped, serviceRules);
+    const displayStaff = cfg.staffLabel || cfg.profileName || cfg.owner?.name || "Chưa gắn tên";
+
+    for (const it of items) {
+      if (it.spend <= 0 && it.msg <= 0 && it.purchases <= 0) continue;
+      const actKey = `${displayStaff.trim().toLowerCase()}||${it.serviceName.trim().toLowerCase()}`;
+      const act = actualMap.get(actKey);
+
+      entries.push({
+        id: `live_${cfg.id}_${it.serviceName}`,
+        ownerId: cfg.ownerId,
+        configId: cfg.id,
+        reportDate: untilYmd,
+        source: cfg.sourceLabel || "Facebook",
+        timeSlot: "24h",
+        branch: cfg.branchFilter || "ALL",
+        serviceName: it.serviceName,
+        staffLabel: displayStaff,
+        msg: it.msg,
+        spend: it.spend,
+        purchases: it.purchases,
+        actualVisits: act?.visits || 0,
+        actualRevenue: act?.revenue || 0,
+        matchedCampaigns: it.matchedCampaignNames.length,
+        sheetSynced: false,
+        owner: cfg.owner,
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    entries,
+    syncedAccounts: fetched.syncedAccounts,
+    totalAccounts: fetched.totalAccounts,
+    profileCount: configs.length,
   };
 }

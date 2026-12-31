@@ -172,6 +172,9 @@ export default function HourlyReportsTab() {
   const [dateYmd, setDateYmd] = useState<string>(() => getLocalVnDateYmd(0));
   const [runningSaveApp, setRunningSaveApp] = useState(false);
   const [runningPushSheet, setRunningPushSheet] = useState(false);
+  const [runningLiveRange, setRunningLiveRange] = useState(false);
+  const [liveRangeEntries, setLiveRangeEntries] = useState<HourlyEntry[] | null>(null);
+  const [liveRangeLabel, setLiveRangeLabel] = useState<string | null>(null);
 
   const inputClass =
     "w-full rounded-xl border border-slate-700 bg-slate-950/90 px-3.5 py-2 text-sm text-white placeholder:text-slate-500 transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20";
@@ -1240,21 +1243,76 @@ export default function HourlyReportsTab() {
                 setFilterSince(s);
                 setFilterUntil(e);
                 setDateYmd(e);
+                setLiveRangeEntries(null);
+                setLiveRangeLabel(null);
               }}
             />
 
             <button
               type="button"
-              onClick={() => handleRunSnapshot(false)}
-              disabled={runningSaveApp || runningPushSheet}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-blue-900/30 transition hover:bg-blue-500 disabled:opacity-60"
+              onClick={async () => {
+                if (filterSince === filterUntil) {
+                  setLiveRangeEntries(null);
+                  setLiveRangeLabel(null);
+                  await handleRunSnapshot(false);
+                  return;
+                }
+                // Khoảng nhiều ngày -> Quét trực tiếp 1 phát từ Meta API (khớp 100% Trình quản lý quảng cáo, không thiếu ngày cũ)
+                setRunningLiveRange(true);
+                setNotice(null);
+                try {
+                  const res = await fetch("/api/sheet-reports/live-range", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      sinceYmd: filterSince,
+                      untilYmd: filterUntil,
+                      configId: runTargetId,
+                      branchFilter: filterBranch,
+                    }),
+                  });
+                  const d = await res.json().catch(() => ({}));
+                  if (!res.ok || !d.success) {
+                    setNotice({
+                      type: "error",
+                      text: d.error || "Không thể quét báo cáo khoảng ngày từ Facebook.",
+                    });
+                  } else {
+                    setLiveRangeEntries(Array.isArray(d.entries) ? d.entries : []);
+                    setLiveRangeLabel(
+                      `Quét trực tiếp từ Meta API (${formatDmy(filterSince)} → ${formatDmy(
+                        filterUntil
+                      )} · ${d.syncedAccounts}/${d.totalAccounts} TKQC · khớp 100% Trình quản lý quảng cáo)`
+                    );
+                    setNotice({
+                      type: "success",
+                      text: `Đã quét trực tiếp khoảng ${formatDmy(filterSince)} → ${formatDmy(
+                        filterUntil
+                      )} từ Meta API (${d.syncedAccounts}/${d.totalAccounts} TKQC, ${d.profileCount} hồ sơ nhân sự)!`,
+                    });
+                  }
+                } catch {
+                  setNotice({
+                    type: "error",
+                    text: "Lỗi kết nối khi quét khoảng ngày trực tiếp từ Facebook.",
+                  });
+                } finally {
+                  setRunningLiveRange(false);
+                }
+              }}
+              disabled={runningSaveApp || runningPushSheet || runningLiveRange}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-blue-900/30 transition hover:bg-blue-500 disabled:opacity-60 cursor-pointer"
             >
-              {runningSaveApp ? (
+              {runningSaveApp || runningLiveRange ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Check className="h-3.5 w-3.5" />
               )}
-              {selectedRunProfile
+              {filterSince !== filterUntil
+                ? selectedRunProfile
+                  ? `Quét trực tiếp ${selectedRunProfile.profileName}`
+                  : "Xác nhận tạo báo cáo (Live Meta)"
+                : selectedRunProfile
                 ? `Xác nhận quét ${selectedRunProfile.profileName}`
                 : "Xác nhận tạo báo cáo"}
             </button>
@@ -1262,11 +1320,31 @@ export default function HourlyReportsTab() {
         )}
       </div>
 
+      {liveRangeLabel && viewMode === "executive" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-700/60 bg-indigo-950/40 px-4 py-2 text-xs text-indigo-200">
+          <span>⚡ {liveRangeLabel}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setLiveRangeEntries(null);
+              setLiveRangeLabel(null);
+            }}
+            className="rounded-lg border border-indigo-600/50 bg-indigo-900/50 px-2.5 py-1 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-800 cursor-pointer"
+          >
+            Quay về dữ liệu đã lưu DB
+          </button>
+        </div>
+      )}
+
       {viewMode === "executive" ? (
         <HourlyExecutiveView
-          entries={entriesScopedToProfile.filter(
-            (e) => filterBranch === "all" || (e.branch || "ALL") === filterBranch
-          )}
+          entries={
+            liveRangeEntries
+              ? liveRangeEntries.map((e) => ({ ...e, timeSlot: execSlot }))
+              : entriesScopedToProfile.filter(
+                  (e) => filterBranch === "all" || (e.branch || "ALL") === filterBranch
+                )
+          }
           selectedSlot={execSlot}
           onChangeSlot={(s) => {
             setExecSlot(s);

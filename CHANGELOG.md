@@ -158,6 +158,7 @@
 - **Tích hợp Pancake (`pages.fm`) & Kho truy ngược Doanh thu theo SĐT → Từng Chiến dịch + Từng Nhân sự** ([prisma/schema.prisma](prisma/schema.prisma), [lib/pancake.ts](lib/pancake.ts), [app/api/pancake/route.ts](app/api/pancake/route.ts), [sync/route.ts](app/api/pancake/sync/route.ts), [reconcile/route.ts](app/api/pancake/reconcile/route.ts), [pancake-card.tsx](components/settings/pancake-card.tsx)):
   - Thêm bảng `PancakePageConfig` (mã hóa `pageAccessToken` bằng `AES-256-GCM`), `CustomerAttribution` (lưu `SĐT ↔ ad_id ↔ campaignId ↔ staffLabel ↔ serviceName`), và thêm `actualVisits`/`actualRevenue` trực tiếp trên `Campaign`.
   - Đồng bộ SĐT + `ad_id` từ Pancake → truy ngược Meta API lấy Chiến dịch + tự gán Nhân sự (từ danh sách 4–5 số cuối ID bài QC) & Dịch vụ; cung cấp cả khung dán nhanh `SĐT, Doanh thu` trên `/settings` lẫn Webhook `POST /api/pancake/reconcile` sẵn sàng cắm Tổng đài tự động sau này.
+- **Quét trực tiếp khoảng nhiều ngày từ Meta API (khớp 100% Trình quản lý quảng cáo)** ([lib/sheet-report.ts](lib/sheet-report.ts), [live-range/route.ts](app/api/sheet-reports/live-range/route.ts), [hourly-reports-tab.tsx](components/reports/hourly-reports-tab.tsx)): Khi chọn khoảng nhiều ngày (VD `01/10 → 31/12` hoặc cả năm) và bấm **Xác nhận tạo báo cáo (Live Meta)**, hệ thống gọi thẳng Meta Graph Batch API 1 lượt cho toàn bộ khoảng ngày (kể cả những tháng trước khi cài App) thay vì cộng thiếu từ lịch sử DB.
 
 ---
 
