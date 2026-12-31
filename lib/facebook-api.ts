@@ -1803,3 +1803,125 @@ export async function checkAdAccountsHealthFromFacebook(ownerId?: string): Promi
     unhealthy: Array.from(unhealthyMap.values()),
   };
 }
+
+export interface AdCreativeFatigueItem {
+  id: string;
+  name: string;
+  effectiveStatus: string;
+  thumbnailUrl: string | null;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  frequency: number;
+  ctr: number;
+  cpm: number;
+  messagingConversations: number;
+  conversions: number;
+  cpa: number;
+  verdict: "WINNER" | "FATIGUED" | "WARNING" | "NORMAL";
+  verdictLabel: string;
+}
+
+/**
+ * Quét chi tiết cấp độ Bài quảng cáo (Ad-Level Creative Fatigue) trong 7 ngày gần nhất cho 1 chiến dịch:
+ * trả về thumbnail, Frequency, CTR, CPM, MSG, BĐTT, CP/BĐTT và phân loại Bài thắng / Bài đang mỏi.
+ */
+export async function fetchCampaignAdsFatigue(params: {
+  rawFbCampaignId: string;
+  encryptedAccessToken: string;
+  currency?: string;
+  usdToVndRate?: number;
+  fatigueFreqWarning?: number;
+  fatigueFreqDanger?: number;
+}): Promise<{ ok: boolean; ads: AdCreativeFatigueItem[]; error?: string }> {
+  const plainToken = decryptToken(params.encryptedAccessToken);
+  if (!plainToken) {
+    return { ok: false, ads: [], error: "Không giải mã được Access Token." };
+  }
+
+  const freqWarn = params.fatigueFreqWarning || 2.2;
+  const freqDanger = params.fatigueFreqDanger || 3.5;
+  const isUsd = (params.currency || "VND").toUpperCase() === "USD";
+  const rate = isUsd ? params.usdToVndRate || 25500 : 1;
+
+  const fields =
+    "id,name,effective_status,creative{thumbnail_url},insights.date_preset(last_7d).use_unified_attribution_setting(true){spend,impressions,clicks,frequency,ctr,cpm,actions}";
+  const url =
+    `https://graph.facebook.com/${FB_GRAPH_VERSION}/${encodeURIComponent(params.rawFbCampaignId)}/ads` +
+    `?fields=${encodeURIComponent(fields)}&limit=50`;
+
+  const res = await fetchMetaJsonWithRetry(url, 1, plainToken);
+  if (!res.ok) {
+    return {
+      ok: false,
+      ads: [],
+      error: redactSecrets(res.data?.error?.message || `Meta API HTTP ${res.status}`),
+    };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rawAds: any[] = Array.isArray(res.data?.data) ? res.data.data : [];
+  const ads: AdCreativeFatigueItem[] = [];
+
+  for (const ad of rawAds) {
+    const ins = ad?.insights?.data?.[0] || {};
+    const spendRaw = parseFloat(ins.spend || "0") || 0;
+    const spend = Math.round(spendRaw * rate);
+    const impressions = parseInt(ins.impressions || "0", 10) || 0;
+    const clicks = parseInt(ins.clicks || "0", 10) || 0;
+    const frequency = parseFloat(ins.frequency || "0") || 0;
+    const ctr = parseFloat(ins.ctr || "0") || 0;
+    const cpm = Math.round((parseFloat(ins.cpm || "0") || 0) * rate);
+
+    const actions: Array<{ action_type?: string; value?: string }> = Array.isArray(ins.actions)
+      ? ins.actions
+      : [];
+    const msgAct =
+      actions.find((a) => a.action_type === "onsite_conversion.messaging_conversation_started_7d") ||
+      actions.find((a) => a.action_type === "messaging_conversation_started_7d");
+    const messagingConversations = msgAct ? parseInt(msgAct.value || "0", 10) || 0 : 0;
+
+    const checkoutAct =
+      actions.find((a) => a.action_type === "omni_initiated_checkout") ||
+      actions.find((a) => a.action_type === "initiate_checkout") ||
+      actions.find((a) => a.action_type === "offsite_conversion.fb_pixel_initiate_checkout") ||
+      actions.find((a) => a.action_type === "onsite_conversion.initiate_checkout");
+    const conversions = checkoutAct ? parseInt(checkoutAct.value || "0", 10) || 0 : 0;
+    const cpa = conversions > 0 ? Math.round(spend / conversions) : 0;
+
+    let verdict: AdCreativeFatigueItem["verdict"] = "NORMAL";
+    let verdictLabel = "Bình thường";
+
+    if (frequency >= freqDanger || (frequency >= freqWarn && ctr > 0 && ctr < 1.0 && spend >= 200000)) {
+      verdict = "FATIGUED";
+      verdictLabel = "Mỏi bài — nên thay creative";
+    } else if (frequency >= freqWarn || (spend >= 400000 && conversions === 0)) {
+      verdict = "WARNING";
+      verdictLabel = frequency >= freqWarn ? "Sắp mỏi (Freq cao)" : "Tiêu cao chưa ra BĐTT";
+    } else if (conversions >= 2 && (cpa === 0 || cpa <= 500000)) {
+      verdict = "WINNER";
+      verdictLabel = "Bài thắng — nên nhân bản";
+    }
+
+    ads.push({
+      id: String(ad.id || ""),
+      name: String(ad.name || `Ad ${ad.id}`),
+      effectiveStatus: String(ad.effective_status || "UNKNOWN"),
+      thumbnailUrl: ad?.creative?.thumbnail_url ? String(ad.creative.thumbnail_url) : null,
+      spend,
+      impressions,
+      clicks,
+      frequency,
+      ctr,
+      cpm,
+      messagingConversations,
+      conversions,
+      cpa,
+      verdict,
+      verdictLabel,
+    });
+  }
+
+  ads.sort((a, b) => b.spend - a.spend);
+  return { ok: true, ads };
+}

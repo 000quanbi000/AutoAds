@@ -22,6 +22,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import TwoFactorCard from "@/components/settings/two-factor-card";
 import TelegramCard from "@/components/settings/telegram-card";
+import SystemSettingsCard from "@/components/settings/system-settings-card";
 
 interface ConnectedAccount {
   id: string;
@@ -31,6 +32,7 @@ interface ConnectedAccount {
   currency: string;
   balance: number;
   hasToken: boolean;
+  tokenExpiresAt?: string | null;
 }
 
 interface DiscoveredAccount {
@@ -366,6 +368,14 @@ export default function SettingsClient({
   }
 
   const realApiAccounts = fbConfig.connectedAccounts.filter((a) => a.hasToken && a.fbAccountId);
+  const soonestExpiry = realApiAccounts
+    .map((a) => (a.tokenExpiresAt ? new Date(a.tokenExpiresAt).getTime() : null))
+    .filter((t): t is number => t !== null && Number.isFinite(t))
+    .sort((a, b) => a - b)[0];
+  const tokenDaysLeft =
+    soonestExpiry !== undefined
+      ? Math.ceil((soonestExpiry - Date.now()) / (24 * 60 * 60 * 1000))
+      : null;
 
   return (
     <div className="space-y-6 max-w-5xl text-slate-100">
@@ -404,6 +414,7 @@ export default function SettingsClient({
       {/* ── PHẦN 1: TRUNG TÂM KẾT NỐI FACEBOOK ADS THẬT ── */}
       <TwoFactorCard />
       <TelegramCard />
+      {isAdmin && <SystemSettingsCard />}
 
       <div className="bg-[#1e293b]/50 backdrop-blur-md rounded-2xl border border-blue-900/50 p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
@@ -421,18 +432,36 @@ export default function SettingsClient({
             </div>
           </div>
 
-          <a
-            href="/api/facebook/oauth/start"
-            className={cn(
-              "inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shrink-0",
-              fbConfig.hasOAuthApp
-                ? "bg-[#1877F2] hover:bg-[#166fe5] text-white shadow-lg shadow-blue-600/20"
-                : "bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+          <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+            {tokenDaysLeft !== null && (
+              <span
+                className={cn(
+                  "px-2.5 py-1.5 rounded-xl border text-[11px] font-bold",
+                  tokenDaysLeft <= 3
+                    ? "bg-rose-950/60 border-rose-700 text-rose-300"
+                    : tokenDaysLeft <= 7
+                    ? "bg-amber-950/60 border-amber-700 text-amber-300"
+                    : "bg-emerald-950/50 border-emerald-800 text-emerald-300"
+                )}
+              >
+                {tokenDaysLeft <= 0
+                  ? "🔴 Token đã hết hạn"
+                  : `🔑 Token còn ${tokenDaysLeft} ngày`}
+              </span>
             )}
-          >
-            <Link2 className="w-4 h-4" />
-            Kết nối 1-Click (Facebook OAuth)
-          </a>
+            <a
+              href="/api/facebook/oauth/start"
+              className={cn(
+                "inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shrink-0",
+                fbConfig.hasOAuthApp
+                  ? "bg-[#1877F2] hover:bg-[#166fe5] text-white shadow-lg shadow-blue-600/20"
+                  : "bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+              )}
+            >
+              <Link2 className="w-4 h-4" />
+              Kết nối 1-Click (Facebook OAuth)
+            </a>
+          </div>
         </div>
 
         {fbNotice && (

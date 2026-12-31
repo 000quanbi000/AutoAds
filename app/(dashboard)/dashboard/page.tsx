@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { redirect } from "next/navigation";
 import DashboardClient from "@/components/dashboard/dashboard-client";
 import { getSnapshotAnalytics } from "@/lib/snapshots";
+import { getAppSettings } from "@/lib/app-settings";
 
 export default async function DashboardPage() {
   const session = await auth();
@@ -14,7 +15,7 @@ export default async function DashboardPage() {
   const ownerWhere = isAdmin ? {} : { ownerId: session.user.id };
   const campWhere = isAdmin ? {} : { adAccount: { ownerId: session.user.id } };
 
-  const [rawAdAccounts, campaigns, schedules, alerts, logs, rules, initialAnalytics] =
+  const [rawAdAccounts, campaigns, schedules, alerts, logs, rules, initialAnalytics, appSettings] =
     await Promise.all([
       db.adAccount.findMany({
         where: ownerWhere,
@@ -68,6 +69,7 @@ export default async function DashboardPage() {
         orderBy: { name: "asc" },
       }),
       getSnapshotAnalytics("24h"),
+      getAppSettings(),
     ]);
 
   const adAccounts = rawAdAccounts.map(({ accessToken, ...rest }) => ({
@@ -123,6 +125,7 @@ export default async function DashboardPage() {
       initialAnalytics={initialAnalytics}
       isLiveMode={process.env.FACEBOOK_MODE === "live"}
       userRole={session.user?.role || "VIEWER"}
+      usdToVndRate={appSettings.usdToVndRate}
     />
   );
 }

@@ -8,6 +8,7 @@ import {
   sendHealthAlertToTelegram,
   sendTokenExpiryAlertToTelegram,
 } from "@/lib/telegram";
+import { pruneOldDatabaseRecords } from "@/lib/db-maintenance";
 
 export const maxDuration = 60;
 
@@ -76,6 +77,9 @@ export async function GET(request: Request) {
       telegramSent += tgExp.sent;
     }
 
+    // Dọn dẹp định kỳ bản ghi cũ (> retentionDays) để tránh phình dung lượng NeonDB
+    const pruned = await pruneOldDatabaseRecords();
+
     return NextResponse.json({
       success: true,
       checkedAccounts: liveAccounts.checked,
@@ -83,6 +87,7 @@ export async function GET(request: Request) {
       fatiguedCampaignsCount: snapshot.fatiguedCampaigns.length,
       expiringTokensCount: expiringAccounts.length,
       telegramSent,
+      pruned,
     });
   } catch (error) {
     console.error("[Cron Health Scan] Lỗi:", error);

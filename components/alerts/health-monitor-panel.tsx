@@ -12,6 +12,9 @@ import {
   Users,
   Rocket,
   Flame,
+  Eye,
+  X,
+  Image as ImageIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -46,6 +49,24 @@ interface ScoredCampaign {
   reasons: string[];
 }
 
+interface AdCreativeItem {
+  id: string;
+  name: string;
+  effectiveStatus: string;
+  thumbnailUrl: string | null;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  frequency: number;
+  ctr: number;
+  cpm: number;
+  messagingConversations: number;
+  conversions: number;
+  cpa: number;
+  verdict: "WINNER" | "FATIGUED" | "WARNING" | "NORMAL";
+  verdictLabel: string;
+}
+
 function formatVnd(n: number): string {
   return Math.round(n || 0).toLocaleString("vi-VN") + " đ";
 }
@@ -76,6 +97,32 @@ export default function HealthMonitorPanel() {
   const [staffFilter, setStaffFilter] = useState<string>("all");
   const [branchFilter, setBranchFilter] = useState<string>("all");
   const [gradeFilter, setGradeFilter] = useState<string>("all");
+
+  // Ad-Level Creative Fatigue Modal
+  const [inspectingCamp, setInspectingCamp] = useState<ScoredCampaign | null>(null);
+  const [loadingAds, setLoadingAds] = useState(false);
+  const [adItems, setAdItems] = useState<AdCreativeItem[]>([]);
+  const [adError, setAdError] = useState<string | null>(null);
+
+  async function handleInspectAds(camp: ScoredCampaign) {
+    setInspectingCamp(camp);
+    setLoadingAds(true);
+    setAdItems([]);
+    setAdError(null);
+    try {
+      const res = await fetch(`/api/campaigns/${encodeURIComponent(camp.id)}/ads`);
+      const d = await res.json();
+      if (!res.ok || !d.success) {
+        setAdError(d.error || "Không thể tải danh sách bài quảng cáo.");
+      } else {
+        setAdItems(Array.isArray(d.ads) ? d.ads : []);
+      }
+    } catch {
+      setAdError("Lỗi kết nối khi tải bài quảng cáo.");
+    } finally {
+      setLoadingAds(false);
+    }
+  }
 
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
@@ -427,11 +474,160 @@ export default function HealthMonitorPanel() {
                   <td className="px-3 py-2.5 text-[11px] text-slate-300 max-w-[230px]">
                     <p className="font-medium text-slate-200">{c.reasons.join(" · ")}</p>
                     <p className="text-[10px] text-slate-500">{c.actionHint}</p>
+                    <button
+                      type="button"
+                      onClick={() => handleInspectAds(c)}
+                      className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-300 hover:bg-indigo-500/20 cursor-pointer"
+                    >
+                      <Eye className="h-3 w-3" />
+                      Soi bài QC (7 ngày)
+                    </button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Modal Soi chi tiết cấp độ Bài quảng cáo (Ad-Level Creative Fatigue) */}
+      {inspectingCamp && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => setInspectingCamp(null)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[85vh] overflow-hidden rounded-2xl border border-slate-700 bg-[#0f172a] shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+              <div className="min-w-0">
+                <h3 className="truncate text-sm font-bold text-white">
+                  Soi Creative cấp Bài quảng cáo (7 ngày gần nhất)
+                </h3>
+                <p className="truncate text-xs text-slate-400 mt-0.5">
+                  {inspectingCamp.name} · {inspectingCamp.adAccountName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingCamp(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto p-5 space-y-3">
+              {loadingAds ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-indigo-400" />
+                  Đang kéo danh sách bài quảng cáo &amp; thumbnail từ Facebook...
+                </div>
+              ) : adError ? (
+                <div className="rounded-xl border border-rose-800 bg-rose-950/40 p-4 text-xs text-rose-300">
+                  {adError}
+                </div>
+              ) : adItems.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  Không tìm thấy bài quảng cáo nào trong chiến dịch này.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {adItems.map((ad) => {
+                    const badgeCls =
+                      ad.verdict === "FATIGUED"
+                        ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                        : ad.verdict === "WARNING"
+                        ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                        : ad.verdict === "WINNER"
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                        : "border-slate-700 bg-slate-800/60 text-slate-300";
+
+                    return (
+                      <div
+                        key={ad.id}
+                        className="flex flex-col sm:flex-row items-start sm:items-center gap-3.5 rounded-xl border border-slate-800 bg-slate-900/70 p-3"
+                      >
+                        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-700 bg-slate-950 flex items-center justify-center">
+                          {ad.thumbnailUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={ad.thumbnailUrl}
+                              alt={ad.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <ImageIcon className="h-5 w-5 text-slate-600" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="truncate text-xs font-bold text-white" title={ad.name}>
+                              {ad.name}
+                            </p>
+                            <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-bold", badgeCls)}>
+                              {ad.verdictLabel}
+                            </span>
+                            <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[9px] text-slate-400">
+                              {ad.effectiveStatus}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-[11px] pt-1">
+                            <div>
+                              <span className="text-slate-500 block text-[9px]">Chi tiêu 7d</span>
+                              <span className="font-bold text-white">{formatVnd(ad.spend)}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block text-[9px]">MSG / BĐTT</span>
+                              <span className="font-bold text-emerald-400">
+                                {ad.messagingConversations} / {ad.conversions}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block text-[9px]">CP/BĐTT</span>
+                              <span className="font-semibold text-amber-300">
+                                {ad.cpa > 0 ? formatVnd(ad.cpa) : "—"}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block text-[9px]">Frequency</span>
+                              <span
+                                className={cn(
+                                  "font-bold",
+                                  ad.frequency >= 3.5
+                                    ? "text-rose-400"
+                                    : ad.frequency >= 2.2
+                                    ? "text-amber-300"
+                                    : "text-slate-200"
+                                )}
+                              >
+                                {ad.frequency > 0 ? ad.frequency.toFixed(2) : "—"}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block text-[9px]">CTR</span>
+                              <span className="font-semibold text-slate-200">
+                                {ad.ctr > 0 ? `${ad.ctr.toFixed(2)}%` : "—"}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block text-[9px]">CPM</span>
+                              <span className="font-semibold text-slate-300">
+                                {ad.cpm > 0 ? formatVnd(ad.cpm) : "—"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

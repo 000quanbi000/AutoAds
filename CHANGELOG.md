@@ -143,6 +143,12 @@
 - **Sửa Dashboard Refresh & Đa tiền tệ USD → VND** ([dashboard-client.tsx](components/dashboard/dashboard-client.tsx), [dashboard/page.tsx](app/(dashboard)/dashboard/page.tsx)): Chuyển nút Làm mới dữ liệu từ `/api/simulator/tick` sang Meta Batch API (`/api/facebook/sync-all`, 20 TK/lô) và quy đổi thống nhất `USD → VND` (`25.500đ/USD`).
 - **Gia cố độ tin cậy GitHub Actions Cron** (`.github/workflows/health-scan.yml`, `sheet-report.yml`, `cpa-monitor.yml`): Thêm `--retry 2 --retry-delay 5 --retry-all-errors` tránh lỗi mạng thoáng qua.
 
+### 13. SaaS Phase 2 — Cấu hình Động, Tự dọn DB & Soi Mỏi bài cấp Bài quảng cáo (2026-12-31)
+- **Cấu hình hệ thống động không cần redeploy (`AppSettings`)** ([prisma/schema.prisma](prisma/schema.prisma), [lib/app-settings.ts](lib/app-settings.ts), [app/api/settings/route.ts](app/api/settings/route.ts), [system-settings-card.tsx](components/settings/system-settings-card.tsx)): Admin chỉnh trực tiếp tỷ giá `USD → VNĐ`, ngưỡng `CPA cao`, ngưỡng `Chi tiêu 0 BĐTT`, ngưỡng `Frequency mỏi bài`, số ngày lưu trữ DB và bộ từ khóa dịch vụ ngay trên `/settings` (tự động ghi `AuditLog` & áp dụng tức thì cho Dashboard, CPA Monitor và Soi bài QC).
+- **Tự động dọn dẹp dữ liệu cũ trên NeonDB** ([lib/db-maintenance.ts](lib/db-maintenance.ts), [cron/health-scan/route.ts](app/api/cron/health-scan/route.ts)): Tự động xóa `CampaignSnapshot` (> 90 ngày), `SystemLog` & `SystemAlert` (> 60 ngày) để giữ DB luôn gọn và truy vấn nhanh.
+- **Soi Creative Mỏi bài cấp độ Bài quảng cáo (Ad-Level Fatigue Inspector)** ([lib/facebook-api.ts](lib/facebook-api.ts), [app/api/campaigns/[id]/ads/route.ts](app/api/campaigns/[id]/ads/route.ts), [health-monitor-panel.tsx](components/alerts/health-monitor-panel.tsx)): Bấm nút **Soi bài QC (7 ngày)** ngay trên bảng sức khỏe chiến dịch ở `/alerts` để xem thumbnail từng bài quảng cáo, Frequency, CTR, CPM, MSG, BĐTT và nhãn phân loại **Bài thắng — nên nhân bản** / **Mỏi bài — nên thay creative**.
+- **Hiển thị đếm ngược hạn Meta Token** ngay trên thẻ Kết nối Facebook ở `/settings`.
+
 ---
 
 ## 🔒 Tính năng đang tạm khóa (Read-Only Safety Lock)

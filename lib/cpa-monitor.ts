@@ -10,6 +10,7 @@ import {
   type CpaViolationItem,
 } from "@/lib/notifications";
 import { sendCpaAlertToTelegram } from "@/lib/telegram";
+import { getAppSettings } from "@/lib/app-settings";
 
 export const DEFAULT_HIGH_CPA_VND = Number(process.env.ALERT_HIGH_CPA_VND || 700000);
 export const DEFAULT_NO_PURCHASE_SPEND_VND = Number(
@@ -27,8 +28,11 @@ export interface CpaMonitorOptions {
 }
 
 export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
-  const highCpaVnd = options.highCpaVnd || DEFAULT_HIGH_CPA_VND;
-  const noPurchaseSpendVnd = options.noPurchaseSpendVnd || DEFAULT_NO_PURCHASE_SPEND_VND;
+  const appSettings = await getAppSettings();
+  const highCpaVnd = options.highCpaVnd || appSettings.highCpaVnd || DEFAULT_HIGH_CPA_VND;
+  const noPurchaseSpendVnd =
+    options.noPurchaseSpendVnd || appSettings.noPurchaseSpendVnd || DEFAULT_NO_PURCHASE_SPEND_VND;
+  const usdToVndRate = appSettings.usdToVndRate || DEFAULT_USD_TO_VND;
   const syncFromFacebook = options.syncFromFacebook !== false;
   const forceNotify = Boolean(options.forceNotify);
 
@@ -112,8 +116,8 @@ export async function runCpaAndSpendMonitor(options: CpaMonitorOptions = {}) {
   for (const camp of campaigns) {
     const currency = (camp.adAccount.currency || "VND").toUpperCase();
     const isUsd = currency === "USD";
-    const spendInVnd = isUsd ? camp.spend * DEFAULT_USD_TO_VND : camp.spend;
-    const cpaInVnd = isUsd ? camp.cpa * DEFAULT_USD_TO_VND : camp.cpa;
+    const spendInVnd = isUsd ? camp.spend * usdToVndRate : camp.spend;
+    const cpaInVnd = isUsd ? camp.cpa * usdToVndRate : camp.cpa;
     const unit = isUsd ? " USD" : " đ";
 
     // Điều kiện 1: Tiêu quá nhiều (> 800,000 đ) mà KHÔNG có lượt bắt đầu thanh toán (conversions === 0)

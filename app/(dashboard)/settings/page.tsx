@@ -2,7 +2,7 @@ import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import SettingsClient from "@/components/settings/settings-client";
 import { db } from "@/lib/db";
-import { DEFAULT_HIGH_CPA_VND, DEFAULT_NO_PURCHASE_SPEND_VND } from "@/lib/cpa-monitor";
+import { getAppSettings } from "@/lib/app-settings";
 
 export default async function SettingsPage() {
   const session = await auth();
@@ -21,6 +21,7 @@ export default async function SettingsPage() {
     alertsCount,
     logsCount,
     rawAccounts,
+    appSettings,
   ] = await Promise.all([
     db.adAccount.count({ where: ownerWhere }),
     db.campaign.count({ where: isAdmin ? {} : { adAccount: { ownerId: session.user.id } } }),
@@ -39,13 +40,16 @@ export default async function SettingsPage() {
         currency: true,
         balance: true,
         accessToken: true,
+        tokenExpiresAt: true,
       },
     }),
+    getAppSettings(),
   ]);
 
-  const connectedAccounts = rawAccounts.map(({ accessToken, ...rest }) => ({
+  const connectedAccounts = rawAccounts.map(({ accessToken, tokenExpiresAt, ...rest }) => ({
     ...rest,
     hasToken: Boolean(accessToken),
+    tokenExpiresAt: tokenExpiresAt ? tokenExpiresAt.toISOString() : null,
   }));
 
   let alertRecipients: Array<{ id: string; email: string; name: string | null; enabled: boolean }> = [];
@@ -76,8 +80,8 @@ export default async function SettingsPage() {
         connectedAccounts,
       }}
       monitorConfig={{
-        highCpaVnd: DEFAULT_HIGH_CPA_VND,
-        noPurchaseSpendVnd: DEFAULT_NO_PURCHASE_SPEND_VND,
+        highCpaVnd: appSettings.highCpaVnd,
+        noPurchaseSpendVnd: appSettings.noPurchaseSpendVnd,
         alertEmailTo:
           process.env.ALERT_EMAIL_TO ||
           process.env.ALLOWED_ADMIN_EMAIL ||

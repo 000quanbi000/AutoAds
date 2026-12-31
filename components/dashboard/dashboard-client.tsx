@@ -131,6 +131,7 @@ interface DashboardClientProps {
   };
   isLiveMode: boolean;
   userRole: string;
+  usdToVndRate?: number;
 }
 
 const PIE_COLORS = ["#3b82f6", "#10b981", "#8b5cf6", "#ec4899", "#f59e0b", "#06b6d4"];
@@ -174,6 +175,7 @@ export default function DashboardClient({
   initialAnalytics,
   isLiveMode,
   userRole,
+  usdToVndRate = 25500,
 }: DashboardClientProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -305,10 +307,9 @@ export default function DashboardClient({
     }
   }
 
-  // Chuẩn hóa tiền tệ USD -> VND thống nhất (tránh cộng nhầm USD với VND trên Dashboard)
-  const USD_TO_VND_RATE = 25500;
+  // Chuẩn hóa tiền tệ USD -> VND thống nhất theo tỷ giá động trong AppSettings
   const toVnd = (amount: number, currency?: string) =>
-    (currency || "VND").toUpperCase() === "USD" ? Math.round(amount * USD_TO_VND_RATE) : amount;
+    (currency || "VND").toUpperCase() === "USD" ? Math.round(amount * usdToVndRate) : amount;
 
   // Aggregate stats (quy đổi toàn bộ về VNĐ)
   const totalSpend = campaigns.reduce(

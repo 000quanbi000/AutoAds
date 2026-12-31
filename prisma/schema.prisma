@@ -420,3 +420,21 @@ model TelegramConfig {
 
   @@map("telegram_configs")
 }
+
+// ── BẢNG CẤU HÌNH HỆ THỐNG ĐỘNG (GLOBAL SAAS SETTINGS) ──
+model AppSettings {
+  id                    String   @id @default("default")
+  usdToVndRate          Int      @default(25500)
+  highCpaVnd            Int      @default(700000)
+  noPurchaseSpendVnd    Int      @default(800000)
+  fatigueFreqWarning    Float    @default(2.2)
+  fatigueFreqDanger     Float    @default(3.5)
+  snapshotRetentionDays Int      @default(90)
+  logRetentionDays      Int      @default(60)
+  savedServicePresets   Json?    // VD: ["Ngực", "Mũi", "Mí", "Căng da", "Hút mỡ"]
+  updatedBy             String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@map("app_settings")
+}
