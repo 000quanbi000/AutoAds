@@ -204,8 +204,10 @@ model Campaign {
   impressions            Int            @default(0)     // Hiển thị hôm nay
   clicks                 Int            @default(0)     // Lượt click hôm nay
   messagingConversations Int            @default(0)     // Lượt bắt đầu trò chuyện qua tin nhắn
-  conversions            Int            @default(0)     // Lượt mua (Purchases) hôm nay
-  revenue      Float          @default(0)     // Doanh thu hôm nay
+  conversions            Int            @default(0)     // Lượt BĐTT hôm nay
+  revenue      Float          @default(0)     // Doanh thu ước lượng hôm nay
+  actualVisits  Int           @default(0)     // Khách đến thực tế (truy ngược từ Pancake / Tổng đài)
+  actualRevenue Float         @default(0)     // Doanh thu chốt thực tế (VNĐ) để tính ROAS thực từng chiến dịch
   cpa          Float          @default(0)     // CPA hôm nay
   roas         Float          @default(0)     // ROAS hôm nay
   frequency    Float          @default(0)     // Tần suất hiển thị (phát hiện mỏi bài Creative Fatigue)
@@ -441,4 +443,53 @@ model AppSettings {
   updatedAt             DateTime @updatedAt
 
   @@map("app_settings")
+}
+
+// ── BẢNG CẤU HÌNH KẾT NỐI FANPAGE PANCAKE (PAGES.FM) ──
+model PancakePageConfig {
+  id              String    @id @default(cuid())
+  ownerId         String
+  pageId          String    // ID Fanpage trên Facebook / Pancake
+  pageName        String    // Tên Fanpage (VD: "Thẩm mỹ viện HN", "Thẩm mỹ viện SG")
+  pageAccessToken String    @db.Text // Mã hóa AES-256-GCM
+  enabled         Boolean   @default(true)
+  lastSyncedAt    DateTime?
+  lastSyncCount   Int       @default(0)
+  lastSyncError   String?   @db.Text
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([ownerId, pageId])
+  @@index([ownerId])
+  @@map("pancake_page_configs")
+}
+
+// ── BẢNG KHO ĐỐI SOÁT KHÁCH HÀNG (SĐT <-> PANCAKE AD_ID <-> CHIẾN DỊCH <-> NHÂN SỰ) ──
+model CustomerAttribution {
+  id                String    @id @default(cuid())
+  ownerId           String
+  pageId            String
+  conversationId    String?
+  phone             String    // SĐT chuẩn hóa 09xxxxxxxx để khớp 1-1 với Tổng đài / CRM
+  customerName      String?
+  adId              String?   // Full Facebook Ad ID từ Pancake (VD: 120214567890120397)
+  adIdSuffix        String?   // 4-5 số cuối ID bài QC (VD: 0397)
+  fbAccountId       String?   // ID TKQC từ Meta API
+  campaignId        String?   // Raw Facebook Campaign ID từ Meta API
+  campaignName      String?   // Tên chiến dịch từ Meta API
+  staffLabel        String?   // Nhân sự phụ trách (map từ assignedAdAccountIds / staffKeywords)
+  serviceName       String?   // Dịch vụ (map từ tên chiến dịch)
+  actualVisits      Int       @default(0)
+  actualRevenue     Float     @default(0)
+  reconciledAt      DateTime?
+  lastInteractionAt DateTime  @default(now())
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([pageId, phone])
+  @@index([phone])
+  @@index([ownerId, lastInteractionAt])
+  @@index([adId])
+  @@index([campaignId])
+  @@map("customer_attributions")
 }

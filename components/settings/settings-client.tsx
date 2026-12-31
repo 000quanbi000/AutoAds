@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import TwoFactorCard from "@/components/settings/two-factor-card";
 import TelegramCard from "@/components/settings/telegram-card";
 import SystemSettingsCard from "@/components/settings/system-settings-card";
+import PancakeCard from "@/components/settings/pancake-card";
 
 interface ConnectedAccount {
   id: string;
@@ -414,6 +415,7 @@ export default function SettingsClient({
       {/* ── PHẦN 1: TRUNG TÂM KẾT NỐI FACEBOOK ADS THẬT ── */}
       <TwoFactorCard />
       <TelegramCard />
+      <PancakeCard />
       {isAdmin && <SystemSettingsCard />}
 
       <div className="bg-[#1e293b]/50 backdrop-blur-md rounded-2xl border border-blue-900/50 p-6 space-y-5">

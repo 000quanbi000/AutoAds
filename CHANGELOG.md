@@ -155,6 +155,9 @@
 - **Chia chiến dịch & Doanh thu thực theo 4–5 số cuối ID Ads / Ad ID Meta API** ([schema.prisma](prisma/schema.prisma), [lib/sheet-report.ts](lib/sheet-report.ts), [lib/facebook-api.ts](lib/facebook-api.ts), [actuals/route.ts](app/api/sheet-reports/actuals/route.ts), [hourly-reports-tab.tsx](components/reports/hourly-reports-tab.tsx), [hourly-executive-view.tsx](components/reports/hourly-executive-view.tsx)):
   - Thêm cột `assignedAdAccountIds` vào Hồ sơ Nhân sự (`SheetReportConfig`) cho phép lưu danh sách 4–5 số cuối ID Ads (VD: `0397, 0229`), cơ chế Hybrid tự xử lý cả đuôi ID dùng chung (`0589`) kết hợp `staffKeywords`.
   - Thêm `resolveFacebookAdIdsBatch` truy tìm `ad_id` qua Meta API và tab **Chia tự động theo ID Ads (4 số cuối / Ad ID)** ngay trong modal nhập Doanh thu thực.
+- **Tích hợp Pancake (`pages.fm`) & Kho truy ngược Doanh thu theo SĐT → Từng Chiến dịch + Từng Nhân sự** ([prisma/schema.prisma](prisma/schema.prisma), [lib/pancake.ts](lib/pancake.ts), [app/api/pancake/route.ts](app/api/pancake/route.ts), [sync/route.ts](app/api/pancake/sync/route.ts), [reconcile/route.ts](app/api/pancake/reconcile/route.ts), [pancake-card.tsx](components/settings/pancake-card.tsx)):
+  - Thêm bảng `PancakePageConfig` (mã hóa `pageAccessToken` bằng `AES-256-GCM`), `CustomerAttribution` (lưu `SĐT ↔ ad_id ↔ campaignId ↔ staffLabel ↔ serviceName`), và thêm `actualVisits`/`actualRevenue` trực tiếp trên `Campaign`.
+  - Đồng bộ SĐT + `ad_id` từ Pancake → truy ngược Meta API lấy Chiến dịch + tự gán Nhân sự (từ danh sách 4–5 số cuối ID bài QC) & Dịch vụ; cung cấp cả khung dán nhanh `SĐT, Doanh thu` trên `/settings` lẫn Webhook `POST /api/pancake/reconcile` sẵn sàng cắm Tổng đài tự động sau này.
 
 ---
 
