@@ -973,17 +973,17 @@ export default function HourlyReportsTab() {
 
                   <div className="sm:col-span-12">
                     <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-indigo-300">
-                      ID Ads / 4–5 số cuối TKQC của nhân sự (Ưu tiên chia chiến dịch &amp; Doanh thu thực)
+                      4–5 số cuối ID Bài quảng cáo (Ad ID) của nhân sự — dùng để tự chia Doanh thu thực qua Meta API
                     </label>
                     <input
                       type="text"
                       value={assignedAdAccountIds}
                       onChange={(e) => setAssignedAdAccountIds(e.target.value)}
-                      placeholder="VD: 0397, 0229 hoặc 0501, 0722, 30581 (phân cách bằng dấu phẩy hoặc dấu cách)"
+                      placeholder="VD: 0397, 0229 hoặc 0501, 0722, 0728, 30581 (phân cách bằng dấu phẩy)"
                       className={inputClass}
                     />
                     <p className="mt-1 text-[10px] text-slate-400">
-                      💡 Nhập 4–5 số cuối ID Ads (hoặc full <code className="text-slate-300">act_xxx</code>). Nếu 2 nhân sự dùng chung 1 đuôi ID (VD <code className="text-amber-300">0589</code>), hệ thống tự kết hợp thêm Từ khóa tên NV phía trên để không cộng trùng.
+                      💡 Nhập danh sách <strong>4–5 số cuối ID bài quảng cáo</strong> (hoặc full Ad ID / TKQC). Khi bạn dán 4 số cuối ID bài + số tiền chốt đơn, app tự gọi Meta API truy ra bài viết &amp; chiến dịch để tự chia đúng Nhân sự &amp; Dịch vụ (kể cả đuôi dùng chung như <code className="text-amber-300">0589</code>).
                     </p>
                   </div>
                 </div>

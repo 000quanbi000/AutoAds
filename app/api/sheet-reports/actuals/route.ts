@@ -5,7 +5,11 @@ import {
   adAccountMatchesAssignedIds,
   parseServiceRules,
 } from "@/lib/sheet-report";
-import { resolveFacebookAdIdsBatch, type ResolvedFbAdInfo } from "@/lib/facebook-api";
+import {
+  resolveFacebookAdIdsBatch,
+  findFacebookAdsBySuffixesBatch,
+  type ResolvedFbAdInfo,
+} from "@/lib/facebook-api";
 
 function normKey(s: string): string {
   return String(s || "")
@@ -101,23 +105,47 @@ export async function POST(request: Request) {
         );
       }
 
-      // 1. Nếu payload có `adId` (ID bài quảng cáo Facebook) -> gọi Meta Graph API Batch để truy ra account_id & campaign.name
-      const adIdsToResolve = incoming
+      // 1. Truy tìm qua Meta Graph API:
+      //    - Full Ad ID (>= 10 chữ số) -> resolveFacebookAdIdsBatch (1 request cho 50 ID)
+      //    - 4-5 số cuối ID Bài quảng cáo (4-9 chữ số) -> findFacebookAdsBySuffixesBatch (quét Batch 25 TKQC/request)
+      const fullAdIdsToResolve = incoming
         .map((r: Record<string, unknown>) => String(r?.adId || "").trim())
-        .filter((x: string) => /^\d{6,}$/.test(x));
+        .filter((x: string) => /^\d{10,}$/.test(x));
+
+      const shortAdSuffixesToResolve = incoming
+        .map((r: Record<string, unknown>) =>
+          String(r?.adId || r?.adAccountSuffix || r?.fbAccountId || "")
+            .trim()
+            .replace(/^act_/i, "")
+        )
+        .filter((x: string) => /^\d{4,9}$/.test(x));
 
       let resolvedAdMap = new Map<string, ResolvedFbAdInfo>();
-      if (adIdsToResolve.length > 0) {
-        const sampleAcc = await db.adAccount.findFirst({
+      let resolvedSuffixAdsMap = new Map<string, ResolvedFbAdInfo[]>();
+
+      if (fullAdIdsToResolve.length > 0 || shortAdSuffixesToResolve.length > 0) {
+        const connectedAccounts = await db.adAccount.findMany({
           where: {
+            fbAccountId: { not: null },
             accessToken: { not: null },
             ...(isAdmin ? {} : { ownerId: session?.user?.id }),
           },
-          select: { accessToken: true },
+          select: { fbAccountId: true, accessToken: true },
           orderBy: { updatedAt: "desc" },
         });
-        if (sampleAcc?.accessToken) {
-          resolvedAdMap = await resolveFacebookAdIdsBatch(adIdsToResolve, sampleAcc.accessToken);
+
+        if (fullAdIdsToResolve.length > 0 && connectedAccounts[0]?.accessToken) {
+          resolvedAdMap = await resolveFacebookAdIdsBatch(
+            fullAdIdsToResolve,
+            connectedAccounts[0].accessToken
+          );
+        }
+
+        if (shortAdSuffixesToResolve.length > 0 && connectedAccounts.length > 0) {
+          resolvedSuffixAdsMap = await findFacebookAdsBySuffixesBatch(
+            shortAdSuffixesToResolve,
+            connectedAccounts
+          );
         }
       }
 
@@ -175,19 +203,22 @@ export async function POST(request: Request) {
         const preferredSlot =
           raw?.timeSlot === "17h" || raw?.timeSlot === "24h" ? String(raw.timeSlot) : null;
 
-        // Nếu có adId và tra được từ Meta API -> tự điền adAccountSuffix & nhận diện dịch vụ từ campaignName
-        const adInfo = adId ? resolvedAdMap.get(adId) : undefined;
-        if (adInfo) {
-          if (!adAccountSuffix && adInfo.accountId) {
-            adAccountSuffix = adInfo.accountId;
-          }
+        // Nếu có full adId hoặc 4-5 số cuối ID bài quảng cáo -> lấy thông tin bài QC & chiến dịch từ Meta API
+        const lookupKey = adId || adAccountSuffix;
+        const suffixMatches = lookupKey ? resolvedSuffixAdsMap.get(lookupKey) || [] : [];
+        let adInfo: ResolvedFbAdInfo | undefined = adId ? resolvedAdMap.get(adId) : undefined;
+        if (!adInfo && suffixMatches.length > 0) {
+          adInfo = suffixMatches[0];
         }
 
-        // Nếu có adAccountSuffix (VD: "0397", "0229" hoặc accountId từ Meta API) -> tìm hồ sơ nhân sự khớp
+        // Nếu có ID (4-5 số cuối ID bài QC hoặc accountId) -> tìm hồ sơ nhân sự khớp trong assignedAdAccountIds
         let matchedProfile: (typeof profiles)[number] | undefined;
-        if (adAccountSuffix && !staffLabelInput) {
+        const idTokensForProfile = [lookupKey, adInfo?.adId || "", adInfo?.accountId || ""].filter(
+          Boolean
+        );
+        if (idTokensForProfile.length > 0 && !staffLabelInput) {
           const matchingProfiles = profiles.filter((p) =>
-            adAccountMatchesAssignedIds(adAccountSuffix, p.assignedAdAccountIds)
+            idTokensForProfile.some((tok) => adAccountMatchesAssignedIds(tok, p.assignedAdAccountIds))
           );
           if (matchingProfiles.length === 1) {
             matchedProfile = matchingProfiles[0];

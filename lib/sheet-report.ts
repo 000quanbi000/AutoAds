@@ -718,8 +718,16 @@ export async function pushSheetReportForConfig(params: {
   //   + Nếu TKQC đó có >= 2 nhân sự dùng chung (VD đuôi 0589) -> kết hợp lọc thêm staffKeywords để không cộng đúp.
   // - Nếu chưa gán ID Ads -> dùng lọc theo staffKeywords & branchFilter như cũ.
   const hasAssignedIds = parseAssignedIdTokens(config.assignedAdAccountIds).length > 0;
+  // Chỉ lọc theo TKQC nếu danh sách ID khớp với fbAccountId; nếu nhân sự lưu 4-5 số cuối ID BÀI QUẢNG CÁO (Ad ID)
+  // thì giữ nguyên lọc chiến dịch theo staffKeywords & branchFilter, còn ID Bài QC dùng để truy tìm Meta API chia Doanh thu thực!
+  const anyAccountMatchesAssigned =
+    hasAssignedIds &&
+    allCampaignItems.some((c) =>
+      adAccountMatchesAssignedIds(c.fbAccountId, config.assignedAdAccountIds)
+    );
+
   let otherAssignedLists: string[] = [];
-  if (hasAssignedIds) {
+  if (anyAccountMatchesAssigned) {
     const otherProfiles = await db.sheetReportConfig.findMany({
       where: {
         enabled: true,
@@ -732,7 +740,7 @@ export async function pushSheetReportForConfig(params: {
   }
 
   const scopedCampaignItems = allCampaignItems.filter((c) => {
-    if (hasAssignedIds) {
+    if (anyAccountMatchesAssigned) {
       const inMyAccount = adAccountMatchesAssignedIds(c.fbAccountId, config.assignedAdAccountIds);
       if (!inMyAccount) return false;
 

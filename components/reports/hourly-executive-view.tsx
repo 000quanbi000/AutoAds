@@ -882,13 +882,13 @@ export default function HourlyExecutiveView({
 
                   <div>
                     <label className="block text-[11px] font-semibold text-indigo-200 mb-1">
-                      Dán danh sách mỗi dòng 1 bản ghi: <code className="text-amber-300">4 số cuối ID Ads, Dịch vụ, Khách đến, Doanh thu</code> (hoặc <code className="text-emerald-300">Ad ID Facebook, Khách đến, Doanh thu</code> để gọi Meta API tự tìm nhân sự &amp; dịch vụ)
+                      Dán danh sách mỗi dòng 1 đơn: <code className="text-emerald-300">4 số cuối ID Bài QC, Khách đến, Doanh thu</code> (app tự gọi Meta API truy ra Nhân sự &amp; Dịch vụ!) hoặc ghi rõ thêm Dịch vụ: <code className="text-amber-300">0397, Mũi, 2, 35000000</code>
                     </label>
                     <textarea
                       rows={5}
                       value={bulkIdText}
                       onChange={(e) => setBulkIdText(e.target.value)}
-                      placeholder={"0397, Mũi, 2, 35000000\n0501, Ngực, 1, 65000000\n120212345678901234, 1, 25000000"}
+                      placeholder={"0397, 2, 35000000\n0501, 1, 65000000\n0397, Mũi, 2, 35000000"}
                       className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
                     />
                   </div>

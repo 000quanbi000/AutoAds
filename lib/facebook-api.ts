@@ -1976,3 +1976,78 @@ export async function resolveFacebookAdIdsBatch(
 
   return result;
 }
+
+/**
+ * Quét nhanh các TKQC qua Meta Graph Batch API (25 TK/POST) để truy tìm bài quảng cáo (`ad_id`)
+ * khớp với danh sách 4–5 số cuối ID bài quảng cáo (VD: "0397", "0501", "30581").
+ * Trả về Map<suffix, ResolvedFbAdInfo[]> gồm đầy đủ adId, adName, accountId, campaignName.
+ */
+export async function findFacebookAdsBySuffixesBatch(
+  suffixes: string[],
+  adAccounts: Array<{
+    fbAccountId: string | null;
+    accessToken: string | null;
+  }>
+): Promise<Map<string, ResolvedFbAdInfo[]>> {
+  const result = new Map<string, ResolvedFbAdInfo[]>();
+  const cleanSuffixes = Array.from(
+    new Set(suffixes.map((s) => s.trim().replace(/^act_/i, "")).filter((s) => /^\d{4,}$/.test(s)))
+  );
+  if (cleanSuffixes.length === 0 || adAccounts.length === 0) return result;
+
+  // Nhóm các TKQC theo Access Token để đóng gói vào Meta Batch API (25 TK/POST)
+  const tokenGroups = new Map<string, string[]>();
+  const seenAcc = new Set<string>();
+  for (const acc of adAccounts) {
+    if (!acc.fbAccountId || !acc.accessToken) continue;
+    const fbId = acc.fbAccountId.startsWith("act_") ? acc.fbAccountId : `act_${acc.fbAccountId}`;
+    if (seenAcc.has(fbId)) continue;
+    seenAcc.add(fbId);
+    const plain = decryptToken(acc.accessToken);
+    if (!plain) continue;
+    const list = tokenGroups.get(plain) || [];
+    list.push(fbId);
+    tokenGroups.set(plain, list);
+  }
+
+  const fields = encodeURIComponent("id,name,account_id,campaign{id,name}");
+  const BATCH_SIZE = 25;
+
+  for (const [plainToken, fbIds] of tokenGroups.entries()) {
+    for (let i = 0; i < fbIds.length; i += BATCH_SIZE) {
+      const chunk = fbIds.slice(i, i + BATCH_SIZE);
+      const relativeUrls = chunk.map((fbId) => `${fbId}/ads?fields=${fields}&limit=500`);
+      const batchRes = await executeMetaBatchGet(plainToken, relativeUrls, 1);
+      if (!batchRes.ok) continue;
+
+      for (let k = 0; k < chunk.length; k++) {
+        const sub = batchRes.responses[k];
+        if (!sub?.ok || !Array.isArray(sub.data?.data)) continue;
+        const fallbackAccId = chunk[k].replace(/^act_/i, "");
+
+        for (const ad of sub.data.data) {
+          const adId = String(ad?.id || "");
+          if (!adId) continue;
+
+          for (const suf of cleanSuffixes) {
+            if (adId === suf || adId.endsWith(suf)) {
+              const list = result.get(suf) || [];
+              if (!list.some((x) => x.adId === adId)) {
+                list.push({
+                  adId,
+                  adName: String(ad?.name || ""),
+                  accountId: String(ad?.account_id || fallbackAccId).replace(/^act_/i, ""),
+                  campaignId: String(ad?.campaign?.id || ""),
+                  campaignName: String(ad?.campaign?.name || ""),
+                });
+                result.set(suf, list);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return result;
+}
